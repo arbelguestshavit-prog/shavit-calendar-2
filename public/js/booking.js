@@ -85,6 +85,8 @@ const Booking = (() => {
         <p>${b.extRef ? `מספר בבוקינג ${U.esc(b.extRef)} · ` : ''}${b.isNew ? 'כל השדות ניתנים לעריכה. נתונים לדוגמה.' : `<span class="stp st-${b.status}">${U.esc(STATUS[b.status] || b.status)}</span> · מספר הזמנה <b>${U.esc(b.num || b.id)}</b>`}</p></div>
       ${b.isNew || isBlock ? '' : `<div class="bktools" role="toolbar" aria-label="פעולות על ההזמנה">
         <button data-t="print">צפייה והדפסה</button>
+        ${Store.waLink(b) ? `<a class="btn wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b))}">וואטסאפ ללקוח</a>
+        <a class="btn wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b, Store.confirmText(b)))}">אישור הזמנה בוואטסאפ שלי</a>` : ''}
         <button data-t="send-whatsapp">שליחה לאישור וחתימה בוואטסאפ</button>
         <button data-t="send-sms">ב-SMS</button>
         <button data-t="send-email">במייל</button>
@@ -488,6 +490,7 @@ const Booking = (() => {
     root.querySelector('#rem-box').innerHTML = `<ul class="rems">${reminders().map(r => `
       <li><label class="sw-l"><input type="checkbox" data-k="reminders.${r.k}" ${b.reminders[r.k] ? 'checked' : ''}> <b>${r.title}</b> <small>${U.esc(r.when)}</small></label>
         <button class="sm" data-r="${r.k}" ${b.isNew ? 'disabled title="קודם שומרים את ההזמנה"' : ''}>שליחה עכשיו</button>
+        ${!b.isNew && Store.waLink(b) ? `<a class="btn sm wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b, r.text))}">פתיחה בוואטסאפ שלי</a>` : ''}
         <details><summary>נוסח ההודעה</summary><p class="wa">${U.esc(r.text)}</p></details></li>`).join('')}</ul>`;
   }
 

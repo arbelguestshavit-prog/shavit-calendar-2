@@ -294,6 +294,13 @@ const Store = (() => {
     save();
   }
   const get = id => S.bookings.find(b => b.id === id);
+  // A plain WhatsApp link to the guest (wa.me): opens the owner's own WhatsApp with the chat, and
+  // optionally a ready text that the owner sends by hand. No API and nothing is sent by the system.
+  function waLink(b, text) {
+    const n = phoneKey(b && b.guest && b.guest.phone);
+    return n ? `https://wa.me/${n}${text ? '?text=' + encodeURIComponent(text) : ''}` : '';
+  }
+  const confirmText = b => { const m = Core.messages(b, totals(b), payUrl(b), hasAddon(b, 'breakfast')).find(x => x.k === 'confirm'); return m ? m.text : ''; };
   // A screen may hold a booking object while fresh data replaces the whole state (server pull).
   // Before saving, put that object back in the state so its changes are not lost.
   function keep(b) { if (!b || !b.id) return b; const i = S.bookings.findIndex(x => x.id === b.id); if (i >= 0 && S.bookings[i] !== b) S.bookings[i] = b; return b; }
@@ -319,7 +326,7 @@ const Store = (() => {
   return {
     UNITS, WHOLE, SOURCES, addonLine, lineTotal, catalog, hasAddon, guest, findGuest, guestBookings, linkGuest, phoneKey, get state() { return S; }, save, saveLocal, reset,
     price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats, checkStay, quote, channelDay,
-    freeze, nights, totals, plan, upsert, get, keep, remove, blank, active, covers, payUrl, group, cards, EXTRA, STATUSES: Core.STATUSES, ORIGINS: Core.ORIGINS,
+    freeze, nights, totals, plan, upsert, get, waLink, confirmText, keep, remove, blank, active, covers, payUrl, group, cards, EXTRA, STATUSES: Core.STATUSES, ORIGINS: Core.ORIGINS,
     connect, pull, api, get remote() { return remote; },
   };
 })();

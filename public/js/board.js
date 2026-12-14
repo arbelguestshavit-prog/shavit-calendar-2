@@ -279,6 +279,7 @@ const Board = (() => {
       <div class="btns">
         <button class="pri" data-pop="open">פתיחת ההזמנה</button>
         <button data-pop="pay">תשלום</button>
+        ${b.kind !== 'block' && Store.waLink(b) ? `<a class="btn wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b))}">וואטסאפ</a><a class="btn wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b, Store.confirmText(b)))}">אישור בוואטסאפ</a>` : ''}
         ${b.status === 'checkedin' ? '<button data-pop="checkout">צ׳ק אאוט</button>' : b.status !== 'checkedout' && b.status !== 'cancelled' ? '<button data-pop="checkin">צ׳ק אין</button>' : ''}
         ${b.guestId ? '<button data-pop="client">כרטיס לקוח</button>' : ''}
         ${b.status !== 'cancelled' ? '<button class="danger" data-pop="cancel">ביטול</button>' : ''}
