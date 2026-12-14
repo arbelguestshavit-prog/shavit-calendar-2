@@ -105,7 +105,7 @@ const Booking = (() => {
               ${b.kind === 'meal' ? '' : `${isBlock ? '' : `<label>שעת כניסה<input type="time" data-k="checkinTime" value="${U.esc(b.checkinTime || '15:00')}"></label>`}
               <label>יציאה<input type="date" data-k="to" data-re="1" value="${b.to}"></label>
               ${isBlock ? '' : `<label>שעת יציאה<input type="time" data-k="checkoutTime" value="${U.esc(b.checkoutTime || '11:00')}"></label>`}`}
-              ${n ? `<p class="nn">${n} ${n === 1 ? 'לילה' : 'לילות'}</p>` : ''}
+              <p class="nn" id="nn">${n ? `${n} ${n === 1 ? 'לילה' : 'לילות'}` : ''}</p>
             </div>
             <div id="bk-warn"></div>
           </section>
@@ -257,6 +257,7 @@ const Booking = (() => {
     root.querySelector('#bk-warn').innerHTML = warnings().map(([k, m]) => `<p class="msg ${k}">${U.esc(m)}</p>`).join('');
     for (const o of root.querySelectorAll('output[data-sum]')) o.textContent = U.money(t.addons[o.dataset.sum] || 0);
     const isBlock = b.kind === 'block';
+    const nn = root.querySelector('#nn'); if (nn) { const n = b.kind !== 'meal' && b.to > b.from ? U.diff(b.from, b.to) : 0; nn.textContent = n ? `${n} ${n === 1 ? 'לילה' : 'לילות'}` : ''; }
     const pb = root.querySelector('#price-box'); if (pb) pb.innerHTML = priceRows(b, t);
     // Linked units: the whole order's total.
     const others = G.filter(x => Store.active(x));
@@ -697,6 +698,9 @@ const Booking = (() => {
         for (const x of F.addons) if (x.mode === 'person') x.days = x.addonId === 'breakfast' ? n : Math.min(+x.days || n, n);
       }
       if (k === 'from' && F.kind !== 'stay' && F.to <= F.from) F.to = U.add(F.from, 1);
+      // Dates: the browser reports a change on every typed part, so only the parts that depend on the dates
+      // are re-drawn (never the field being typed in).
+      if (e.target.type === 'date' && e.target.dataset.re) { if (F.kind !== 'block') { addonBox(); remBox(); } summary(); return; }
       if (e.target.dataset.re && e.type === 'input' && e.target.tagName !== 'INPUT') render();
       else if (e.target.dataset.re && e.target.type === 'checkbox') render();
       else summary();
@@ -716,8 +720,8 @@ const Booking = (() => {
       }
       if (e.target.dataset.k === 'discountType') { summary(); return; }
       if (e.target.id === 'pay-prov') { Store.state.settings.payProvider = e.target.value; Store.save(); payBox(); return; }
-      // Dates and guest counts re-draw the page only once the field is done (not on every key), so typing is not cut off.
-      if (e.target.dataset.re && (e.target.type === 'number' || e.target.type === 'date')) render();
+      // Guest counts re-draw the page only once the field is done (not on every key), so typing is not cut off.
+      if (e.target.dataset.re && e.target.type === 'number') render();
       if (e.target.dataset.k === 'kind') { if (F.kind === 'block') { F.source = 'phone'; F.reminders = {}; } if (F.kind === 'meal') { F.unit = null; F.to = U.add(F.from, 1); if (!F.addons.length) { const a = Store.catalog().find(x => x.id === 'breakfast'); if (a) F.addons.push(Store.addonLine(a, F)); } } if (F.kind === 'stay' && !F.unit) F.unit = 1; render(); }
     });
     // A press on a button must not be lost when the field being typed in re-draws the page on blur.

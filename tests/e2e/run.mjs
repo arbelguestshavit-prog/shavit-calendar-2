@@ -112,6 +112,7 @@ await step('server mode: day restrictions set right in the grid are saved and en
     await page.click('#sum-box [data-a="save"]');
     await page.waitForSelector('dialog[open] >> text=עוברת על הגבלות');
     await page.click('dialog[open] button.ghost:has-text("סגירה")');
+    await page.click('#sum-box [data-a="back"]'); // leave the unsaved form on purpose (no unsaved-changes prompt)
   }
 });
 
