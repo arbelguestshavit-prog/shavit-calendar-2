@@ -1,6 +1,8 @@
 /* Booking page: create and edit, guest, add-ons, deposit, signature, WhatsApp reminders. */
 const Booking = (() => {
   let root, F = null, orig = null;
+  // Other units in the same order, edited right here on the page (drafts until saved). GRM: saved ones the user removed.
+  let G = [], GRM = [], origG = '[]';
   const SRC = Store.SOURCES;
   const STATUS = Store.STATUSES;
   const KIND = { stay: 'לינה', meal: 'ללא לינה (ארוחות בלבד)', block: 'חסימת יחידה' };
@@ -39,6 +41,8 @@ const Booking = (() => {
   function open(id, preset) {
     if (id === 'new') { F = Store.blank(preset || {}); orig = null; }
     else { const b = Store.get(id); if (!b) { U.toast('ההזמנה לא נמצאה', 'err'); App.go('board'); return; } F = Object.assign(Store.EXTRA(), U.clone(b)); orig = Object.assign(Store.EXTRA(), U.clone(b)); }
+    G = F.groupId && !F.isNew ? Store.state.bookings.filter(x => x.groupId === F.groupId && x.id !== F.id && Store.active(x)).sort((a, z) => (a.createdAt || '').localeCompare(z.createdAt || '')).map(x => Object.assign(Store.EXTRA(), U.clone(x))) : [];
+    GRM = []; origG = JSON.stringify(G);
     render();
   }
 
@@ -178,7 +182,25 @@ const Booking = (() => {
   }
 
   function warnings() {
-    return Store.checkStay(F).map(([level, , msg]) => [level, msg]);
+    return issues(F).map(([level, , msg]) => [level, msg]);
+  }
+
+  /* Checks for one unit of the order. Clashes with the other units of the same order are
+     checked against what is on the screen now, not against their saved copies. */
+  const gIds = () => new Set([F.id, ...G.map(x => x.id), ...GRM.map(x => x.id)]);
+  function clashes(b, self = b) {
+    if (!b.unit || !(b.to > b.from) || !Store.active(b)) return [];
+    const ids = gIds();
+    return Store.conflicts(+b.unit, b.from, b.to, b.id).filter(x => !ids.has(x.id))
+      .concat([F, ...G].filter(o => o !== self && Store.active(o) && +o.unit === +b.unit && o.kind === 'stay' && o.from < b.to && b.from < o.to));
+  }
+  function issues(b) {
+    const out = Store.checkStay(b).filter(i => i[1] !== 'conflict');
+    if (b.kind === 'block' || b.kind === 'stay') {
+      const c = clashes(b);
+      if (c.length) out.unshift(['err', 'conflict', `יחידה ${b.unit} תפוסה בתאריכים האלה: ${c.map(x => `${x === F ? 'יחידה 1 בהזמנה הזאת' : G.includes(x) ? `יחידה ${G.indexOf(x) + 2} בהזמנה הזאת` : x.guest.name} (${U.dm(x.from)}–${U.dm(x.to)})`).join(', ')}`]);
+    }
+    return out;
   }
 
 
@@ -225,9 +247,10 @@ const Booking = (() => {
     const isBlock = b.kind === 'block';
     const pb = root.querySelector('#price-box'); if (pb) pb.innerHTML = priceRows(b, t);
     // Linked units: the whole order's total.
-    const others = b.groupId ? Store.state.bookings.filter(x => x.groupId === b.groupId && x.id !== b.id && Store.active(x)) : [];
+    const others = G.filter(x => Store.active(x));
+    gInfoAll();
     const gt = others.reduce((a, x) => { const y = Store.totals(x); a.total += y.total; a.paid += y.paid; a.balance += y.balance; return a; }, { total: t.total, paid: t.paid, balance: t.balance });
-    root.querySelector('#mbar').innerHTML = `<span>${isBlock ? 'חסימה' : `סה״כ <b>${U.money(t.total)}</b> · יתרה ${U.money(t.balance)}`}</span><button class="save" data-a="save">${b.isNew ? 'יצירה' : 'שמירה'}</button>`;
+    root.querySelector('#mbar').innerHTML = `<span>${isBlock ? 'חסימה' : others.length ? `כל ההזמנה (${others.length + 1} יחידות) <b>${U.money(gt.total)}</b> · יתרה ${U.money(gt.balance)}` : `סה״כ <b>${U.money(t.total)}</b> · יתרה ${U.money(t.balance)}`}</span><button class="save" data-a="save">${b.isNew ? 'יצירה' : 'שמירה'}</button>`;
     root.querySelector('#sum-box').innerHTML = isBlock ? `
       <h2>חסימה</h2><p>${b.unit ? 'יחידה ' + b.unit : ''}<br>${U.dayLabel(b.from)} עד ${U.dayLabel(b.to)}</p>
       <div class="acts"><button class="save" data-a="save">שמירה</button>${b.isNew ? '' : '<button class="danger" data-a="delete">מחיקת החסימה</button>'}<button class="ghost" data-a="back">ביטול</button></div>` : `
@@ -246,12 +269,44 @@ const Booking = (() => {
 
   /* ---- linked units (several units in one order, like EZGO "מספר חדרים") ---- */
   function grpBox() {
-    const b = F, box = root.querySelector('#grp-box'); if (!box) return;
-    const others = b.groupId ? Store.state.bookings.filter(x => x.groupId === b.groupId && x.id !== b.id && Store.active(x)) : [];
-    box.innerHTML = `<div class="grp"><b>יחידות מקושרות באותה הזמנה</b>
-      ${others.length ? `<ul>${others.map(x => `<li><a href="#booking-${x.id}">${x.unit ? 'יחידה ' + x.unit : 'בחניה'} · ${+x.adults || 0}+${+x.children || 0} · ${U.money(Store.totals(x).total)}${x.voucher ? ' · שובר ' + U.esc(x.voucher) : ''}</a> <span class="stp st-${x.status}">${U.esc(STATUS[x.status] || '')}</span></li>`).join('')}</ul>` : '<p class="muted">אין. אפשר להוסיף עוד יחידה לאותו לקוח ולאותם תאריכים: לכל יחידה מחיר, הנחה, שובר ומספר אורחים משלה.</p>'}
+    const box = root.querySelector('#grp-box'); if (!box) return;
+    box.innerHTML = `<div class="grp">
+      <div class="grphead"><b>${G.length ? 'יחידה 1 בהזמנה היא היחידה שלמעלה. יחידות נוספות:' : 'יחידות נוספות באותה הזמנה'}</b></div>
+      ${G.length ? G.map((d, i) => gUnit(d, i)).join('') : '<p class="muted">אפשר להוסיף עוד יחידה לאותו לקוח. לכל יחידה תאריכים, אורחים ומחיר משלה (למשל יחידה אחת לשני לילות ועוד אחת ללילה אחד).</p>'}
       <button data-grp="add">+ הוספת יחידה נוספת להזמנה</button></div>`;
+    gInfoAll();
   }
+  function unitOpts(d) {
+    return Store.UNITS.map(u => {
+      const busy = clashes(Object.assign({}, d, { unit: u.id }), d).length > 0;
+      return `<option value="${u.id}" ${+d.unit === u.id ? 'selected' : ''}>יחידה ${u.id} · ${U.esc(u.type)}${busy ? ' (תפוסה)' : ''}</option>`;
+    }).join('') + `<option value="" ${d.unit ? '' : 'selected'}>בחניה, בלי יחידה</option>`;
+  }
+  function gUnit(d, i) {
+    const n = (f, label, a = '') => `<label>${label}<input type="number" min="0" inputmode="numeric" data-gk="${i}.${f}" value="${d[f] ?? ''}" ${a}></label>`;
+    return `<div class="gunit" data-gi="${i}">
+      <div class="guhead"><b>יחידה ${i + 2} בהזמנה</b>${d.isNew ? '<span class="pill">חדשה, תישמר בשמירה</span>' : `<span class="stp st-${d.status}">${U.esc(STATUS[d.status] || '')}</span>`}
+        <button type="button" class="ghost sm" data-grm="${i}">הסרה מההזמנה</button></div>
+      <div class="fgrid">
+        <label>יחידה<select data-gk="${i}.unit">${unitOpts(d)}</select></label>
+        <label>כניסה<input type="date" data-gk="${i}.from" value="${d.from}"></label>
+        <label>יציאה<input type="date" data-gk="${i}.to" value="${d.to}"></label>
+        ${n('adults', 'מבוגרים')}${n('children', 'ילדים עד 12')}${n('infants', 'תינוקות עד 2')}
+        <label>מחיר לינה ידני<input type="number" inputmode="numeric" data-gk="${i}.priceOverride" value="${d.priceOverride ?? ''}" placeholder="לפי המחירון"></label>
+        <label>מספר שובר (אם יש)<input type="text" data-gk="${i}.voucher" value="${U.esc(d.voucher || '')}"></label>
+      </div>
+      <p class="gunote" data-gn="${i}"></p><div data-gw="${i}"></div>
+      ${d.isNew ? '' : `<a class="muted" href="#booking-${d.id}">פתיחת היחידה בדף נפרד (תוספות, תשלומים)</a>`}
+    </div>`;
+  }
+  function gInfo(i) {
+    const d = G[i]; if (!d || !root) return;
+    const note = root.querySelector(`[data-gn="${i}"]`), w = root.querySelector(`[data-gw="${i}"]`); if (!note) return;
+    const t = Store.totals(d), nn = d.to > d.from ? U.diff(d.from, d.to) : 0;
+    note.innerHTML = `${U.dayLabel(d.from)} עד ${U.dayLabel(d.to)} · <b>${nn === 1 ? 'לילה אחד' : nn + ' לילות'}</b> · לינה ${U.money(t.lodging)}${d.addons.length ? ` · תוספות ${U.money(Object.values(t.addons).reduce((x, y) => x + y, 0))}` : ''} · סה״כ ${U.money(t.total)}`;
+    w.innerHTML = issues(d).map(([k, , m]) => `<p class="msg ${k}">${U.esc(m)}</p>`).join('');
+  }
+  function gInfoAll() { G.forEach((_, i) => gInfo(i)); }
 
   /* ---- customer search (pick an existing guest card) ---- */
   function custSearch(q) {
@@ -519,9 +574,14 @@ const Booking = (() => {
     if (b.kind === 'meal') b.to = U.add(b.from, 1);
     const errs = warnings().filter(w => w[0] === 'err');
     if (errs.length && b.status !== 'cancelled') { U.toast(errs[0][1], 'err'); return; }
+    for (const [i, d] of G.entries()) {
+      const e2 = issues(d).find(w => w[0] === 'err');
+      if (e2 && Store.active(d)) { U.toast(`יחידה ${i + 2} בהזמנה: ${e2[2]}`, 'err'); return; }
+    }
     if (b.kind !== 'block' && !b.guest.name.trim()) { U.toast('צריך שם אורח', 'err'); root.querySelector('[data-k="guest.name"]').focus(); return; }
     // Day restrictions (closed, no check-in/out, min/max nights): the manager may override, after confirming.
-    const broken = b.status !== 'cancelled' && b.kind === 'stay' ? Store.checkStay(b).filter(([lv, code]) => lv === 'warn' && ShavitCore.RULE_CODES.includes(code)) : [];
+    const ruleOf = (x, tag) => Store.checkStay(x).filter(([lv, code]) => lv === 'warn' && ShavitCore.RULE_CODES.includes(code)).map(w => [w[0], w[1], tag + w[2]]);
+    const broken = b.status !== 'cancelled' && b.kind === 'stay' ? ruleOf(b, G.length ? 'יחידה 1: ' : '').concat(...G.filter(d => Store.active(d)).map((d, i) => ruleOf(d, `יחידה ${i + 2}: `))) : [];
     if (broken.length && !b._ruleOk) {
       App.dialog('ההזמנה עוברת על הגבלות של היום', `<ul>${broken.map(x => `<li class="msg warn">${U.esc(x[2])}</li>`).join('')}</ul><p>בבוט ובבוקינג אי אפשר להזמין כך. לשמור בכל זאת?</p>`,
         [{ label: 'כן, לשמור בכל זאת', cls: 'danger', fn: () => { b._ruleOk = true; save(after); return true; } }]);
@@ -539,7 +599,28 @@ const Booking = (() => {
     Store.linkGuest(b);
     if (b.kind !== 'stay') b.unit = b.kind === 'meal' ? null : b.unit;
     log(isNew ? 'ההזמנה נוצרה' : 'ההזמנה עודכנה');
+    if (G.length && !b.groupId) b.groupId = U.uid('grp');
     Store.upsert(b);
+    // The other units of the order: same guest and source, their own unit, dates, guests and price.
+    const pushes = [];
+    for (const d of G) {
+      Object.assign(d, { groupId: b.groupId, guest: U.clone(b.guest), guestId: b.guestId, source: b.source, origin: b.origin, lang: b.lang, vatExempt: b.vatExempt, kind: 'stay' });
+      const before = Store.get(d.id), dNew = d.isNew; delete d.isNew;
+      const changed = !before || JSON.stringify(before) !== JSON.stringify(d);
+      if (!changed) continue;
+      (d.log = d.log || []).push({ at: U.now(), text: dNew ? `נוספה להזמנה של ${b.guest.name} מדף ההזמנה` : 'עודכנה מדף ההזמנה המקושרת' });
+      if (before && before.unit && (before.unit !== d.unit || before.from !== d.from || before.to !== d.to)) pushes.push(...U.range(before.from, U.diff(before.from, before.to)).map(x => ({ unit: +before.unit, date: x, numAvail: 1 })));
+      Store.upsert(d);
+      if (d.unit) pushes.push(...U.range(d.from, U.diff(d.from, d.to)).map(x => ({ unit: +d.unit, date: x, numAvail: 0 })));
+    }
+    for (const d of GRM) {
+      const cur = Store.get(d.id); if (!cur) continue;
+      cur.status = 'cancelled'; (cur.log = cur.log || []).push({ at: U.now(), text: 'הוסרה מההזמנה המקושרת ובוטלה' });
+      Store.upsert(cur);
+      if (cur.unit) pushes.push(...U.range(cur.from, U.diff(cur.from, cur.to)).map(x => ({ unit: +cur.unit, date: x, numAvail: 1 })));
+    }
+    GRM = []; G = G.map(x => Object.assign(Store.EXTRA(), U.clone(x))); origG = JSON.stringify(G);
+    if (pushes.length) Mock.beds24.pushCalendar(pushes);
     U.toast(isNew ? 'ההזמנה נוצרה' : 'השינויים נשמרו', 'ok');
     if (after) after(b); else App.go('board');
     // Side effects, all mocked.
@@ -562,10 +643,29 @@ const Booking = (() => {
     else if (F.unit) Mock.beds24.pushCalendar(U.range(F.from, U.diff(F.from, F.to)).map(d => ({ unit: +F.unit, date: d, numAvail: st === 'cancelled' ? 1 : 0 })));
   }
 
+  // A field of one of the extra units changed. Only that unit's box is touched, so the page never jumps.
+  function gInput(el, committed) {
+    const [i, f] = el.dataset.gk.split('.'); const d = G[+i]; if (!d) return;
+    // On "change" (the field lost focus) only refresh the unit lists. Re-drawing the summary here
+    // would swallow a click on its save button.
+    if (committed) { if (f === 'from' || f === 'to' || f === 'unit') G.forEach((x, j) => { const sel = root.querySelector(`select[data-gk="${j}.unit"]`); if (sel && sel !== el) sel.innerHTML = unitOpts(x); }); return; }
+    let v = el.value;
+    if (f === 'unit') v = v ? +v : null;
+    else if (f === 'adults' || f === 'children' || f === 'infants') v = +v || 0;
+    else if (f === 'priceOverride') v = v === '' ? null : +v;
+    if ((f === 'from' || f === 'to') && !v) return;
+    d[f] = v;
+    if (f === 'from' && d.to <= d.from) { d.to = U.add(d.from, 1); const t = root.querySelector(`[data-gk="${i}.to"]`); if (t) t.value = d.to; }
+    if (f === 'from' || f === 'to') { const n = U.diff(d.from, d.to); for (const x of d.addons) if (x.mode === 'person') x.days = x.addonId === 'breakfast' ? n : Math.min(+x.days || n, n); }
+    if (f === 'adults' || f === 'children') for (const x of d.addons) if (x.mode === 'person') x[f] = v;
+    summary();
+  }
+
   function mount(el) {
     root = el;
     root.addEventListener('input', e => {
       if (e.target.id === 'cust-q') { custSearch(e.target.value); return; }
+      if (e.target.dataset.gk) { gInput(e.target); return; }
       const k = e.target.dataset.k; if (!k) return;
       let v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
       if (k === 'unit') v = v ? +v : null;
@@ -586,6 +686,7 @@ const Booking = (() => {
       else summary();
     });
     root.addEventListener('change', e => {
+      if (e.target.dataset.gk) { gInput(e.target, true); return; }
       if (e.target.id === 'terms-lang') {
         const lang = e.target.value;
         const go = () => { F.termsLang = lang; F.terms = termsTemplate(F, lang); render(); };
@@ -630,14 +731,20 @@ const Booking = (() => {
       else if (b.dataset.frm) { const f = F.files.splice(+b.dataset.frm, 1)[0]; log(`הוסר הקובץ ${f.name}`); filesBox(); }
       else if (b.dataset.grp === 'add') {
         if (!F.groupId) F.groupId = U.uid('grp');
-        const src = F;
-        save(saved => {
-          const free = Store.UNITS.find(u => u.id !== +saved.unit && !Store.conflicts(u.id, saved.from, saved.to).length);
-          App.newBooking({ groupId: saved.groupId, guestId: saved.guestId, guest: U.clone(saved.guest), from: saved.from, to: saved.to, source: saved.source, origin: saved.origin, lang: saved.lang, vatExempt: saved.vatExempt,
-            checkinTime: saved.checkinTime, checkoutTime: saved.checkoutTime, depositPct: saved.depositPct, unit: free ? free.id : null, adults: 2, children: 0, agent: saved.agent });
-          U.toast(free ? `יחידה ${free.id} פנויה בתאריכים האלה, נבחרה להזמנה המקושרת` : 'אין יחידה פנויה בתאריכים האלה: ההזמנה תיפתח בחניה', free ? 'ok' : 'err');
-        });
-        void src;
+        const probe = u => clashes({ id: '__probe', kind: 'stay', status: 'confirmed', unit: u.id, from: F.from, to: F.to }).length === 0;
+        const free = Store.UNITS.find(u => +F.unit !== u.id && !G.some(x => +x.unit === u.id && x.from < F.to && F.from < x.to) && probe(u));
+        G.push(Store.blank({ kind: 'stay', unit: free ? free.id : null, from: F.from, to: F.to, adults: 2, children: 0, groupId: F.groupId,
+          guest: U.clone(F.guest), guestId: F.guestId, source: F.source, origin: F.origin, lang: F.lang, vatExempt: F.vatExempt, agent: F.agent,
+          checkinTime: F.checkinTime, checkoutTime: F.checkoutTime, depositPct: F.depositPct, status: F.status === 'cancelled' ? 'confirmed' : F.status,
+          reminders: { confirm: false, deposit: false, arrival: false, checkin: false, review: false } }));
+        grpBox(); summary();
+        U.toast(free ? `נוספה יחידה ${G.length + 1} להזמנה (יחידה ${free.id} פנויה בתאריכים האלה). אפשר לשנות תאריכים ויחידה בריבוע שלה` : 'נוספה יחידה להזמנה. אין יחידה פנויה בתאריכים האלה, אפשר לשנות תאריכים', free ? 'ok' : 'err');
+      }
+      else if (b.dataset.grm != null) {
+        const d = G.splice(+b.dataset.grm, 1)[0];
+        if (d && !d.isNew) GRM.push(d);
+        grpBox(); summary();
+        U.toast(d && !d.isNew ? 'היחידה תוסר מההזמנה ותבוטל בשמירה' : 'היחידה הוסרה', 'ok');
       }
       else if (b.dataset.inv) invoice(+b.dataset.inv);
       else if (b.dataset.s) sigAction(b.dataset.s);
@@ -645,5 +752,5 @@ const Booking = (() => {
     });
   }
 
-  return { mount, open, get dirty() { return F && orig && JSON.stringify(F) !== JSON.stringify(orig); } };
+  return { mount, open, get dirty() { return F && ((orig && JSON.stringify(F) !== JSON.stringify(orig)) || JSON.stringify(G) !== origG || GRM.length > 0); } };
 })();
