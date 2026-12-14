@@ -23,16 +23,17 @@ const Booking = (() => {
 
   /* ---- reminders (texts are samples) ---- */
   function reminders() {
-    const b = F, t = Store.totals(b), name = (b.guest.name || '').split(' ')[0] || '';
-    return [
-      { k: 'confirm', title: 'אישור הזמנה', when: 'מיד בשמירת ההזמנה', text: `שלום ${name}, ההזמנה שלכם בצימרים שביט אושרה: ${U.dm(b.from)}–${U.dm(b.to)}, ${b.unit ? 'יחידה ' + b.unit : ''}. סה״כ ${U.money(t.total)}.` },
-      { k: 'deposit', title: 'תזכורת מקדמה', when: t.depositDue > 0 ? '24 שעות אחרי ההזמנה, אם לא שולמה' : 'המקדמה שולמה, לא תישלח', text: `היי ${name}, כדי לשריין את ההזמנה נשאר לשלם מקדמה של ${U.money(t.depositDue)}. לתשלום: ${payLink('deposit')}` },
-      { k: 'arrival', title: 'הוראות הגעה', when: `${U.dayLabel(U.add(b.from, -3))} ב-10:00`, text: `${name}, מחכים לכם ב-${U.dayLabel(b.from)}! כניסה מ-15:00. מושב ארבל, ניווט: ״צימרים שביט״. יתרה לתשלום: ${U.money(t.balance)}.` },
-      { k: 'checkin', title: 'בוקר ההגעה', when: `${U.dayLabel(b.from)} ב-09:00`, text: `בוקר טוב ${name}! היחידה תהיה מוכנה מ-15:00. ${Store.hasAddon(b, 'breakfast') ? 'ארוחת הבוקר מוגשת 08:30–10:30.' : 'אפשר להזמין ארוחת בוקר כאן בוואטסאפ.'}` },
-      { k: 'review', title: 'בקשת חוות דעת', when: `${U.dayLabel(U.add(b.to, 1))} ב-12:00`, text: `תודה שהתארחתם אצלנו, ${name}! נשמח לשמוע איך היה.` },
-    ];
+    const b = F, t = Store.totals(b);
+    const when = {
+      confirm: 'מיד בשמירת ההזמנה',
+      deposit: t.depositDue > 0 ? '24 שעות אחרי ההזמנה, אם לא שולמה' : 'המקדמה שולמה, לא תישלח',
+      arrival: `${U.dayLabel(U.add(b.from, -3))} ב-10:00`,
+      checkin: `${U.dayLabel(b.from)} ב-09:00`,
+      review: `${U.dayLabel(U.add(b.to, 1))} ב-12:00`,
+    };
+    return ShavitCore.messages(b, t, payLink('deposit'), Store.hasAddon(b, 'breakfast')).map(m => Object.assign(m, { when: when[m.k] }));
   }
-  const payLink = kind => `https://pay.shavit.example/b/${F.id}/${kind}`;
+  const payLink = kind => Store.payUrl(F, kind);
 
   /* ---- render ---- */
   function opt(map, cur) { return Object.entries(map).map(([k, v]) => `<option value="${k}" ${String(cur) === k ? 'selected' : ''}>${U.esc(typeof v === 'string' ? v : v.label)}</option>`).join(''); }
@@ -103,25 +104,9 @@ const Booking = (() => {
   }
 
   function warnings() {
-    const b = F, out = [];
-    if (b.kind !== 'meal' && b.to <= b.from) out.push(['err', 'תאריך היציאה חייב להיות אחרי הכניסה']);
-    if (b.unit && b.kind !== 'meal' && b.to > b.from) {
-      const c = Store.conflicts(+b.unit, b.from, b.to, b.id);
-      if (c.length && b.status !== 'cancelled') out.push(['err', `יחידה ${b.unit} תפוסה בתאריכים האלה: ${c.map(x => `${x.guest.name} (${U.dm(x.from)}–${U.dm(x.to)})`).join(', ')}`]);
-      const u = Store.UNITS.find(x => x.id === +b.unit);
-      if (b.kind === 'stay' && (+b.adults || 0) + (+b.children || 0) > u.max) out.push(['err', `ביחידה ${u.id} יש מקום לעד ${u.max} אנשים`]);
-      if (b.kind === 'stay') {
-        const r = Store.rule(+b.unit, b.from), r2 = Store.rule(+b.unit, b.to);
-        const n = U.diff(b.from, b.to);
-        if (r.minNights > n) out.push(['warn', `מינימום ${r.minNights} לילות בכניסה ב-${U.dm(b.from)}`]);
-        if (r.cta) out.push(['warn', `${U.dm(b.from)} מסומן ״אין כניסה״`]);
-        if (r2.ctd) out.push(['warn', `${U.dm(b.to)} מסומן ״אין יציאה״`]);
-        if (U.range(b.from, Math.max(n, 0)).some(d => Store.rule(+b.unit, d).closed)) out.push(['warn', 'חלק מהלילות סגורים למכירה']);
-      }
-    }
-    if (b.kind === 'stay' && !b.unit) out.push(['warn', 'ההזמנה תישמר בחניה, בלי יחידה']);
-    return out;
+    return Store.checkStay(F).map(([level, , msg]) => [level, msg]);
   }
+
 
   function matchGuest() {
     if (F.kind === 'block') return null;
@@ -156,7 +141,7 @@ const Booking = (() => {
       <div class="acts"><button class="save" data-a="save">שמירה</button>${b.isNew ? '' : '<button class="danger" data-a="delete">מחיקת החסימה</button>'}<button class="ghost" data-a="back">ביטול</button></div>` : `
       <h2>סיכום</h2>
       <dl class="sum">
-        ${b.kind === 'stay' ? `<dt>${ns.length} לילות · מחירון ${Store.plan(b) === 'booking' ? 'בוקינג' : 'ישיר'}</dt><dd>${U.money(t.lodging)}</dd>` : ''}
+        ${b.kind === 'stay' ? `<dt>${ns.length} לילות · מחירון ${Store.plan(b) === 'booking' ? 'בוקינג' : 'ישיר'}</dt><dd>${U.money(t.lodging)}</dd>${t.los ? `<dt class="muted">כולל הנחת ${t.los.pct}% לשהות של ${t.los.nights}+ לילות</dt><dd class="muted">−${U.money(t.los.amount)}</dd>` : ''}` : ''}
         ${b.addons.map(x => `<dt>${U.esc(x.name)}</dt><dd>${U.money(t.addons[x.lid])}</dd>`).join('')}
         <dt class="tot">סה״כ כולל מע״מ</dt><dd class="tot">${U.money(t.total)}</dd>
         <dt>מקדמה ${+b.depositPct || 0}%</dt><dd>${U.money(t.deposit)}</dd>

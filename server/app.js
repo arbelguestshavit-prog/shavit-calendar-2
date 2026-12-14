@@ -1,0 +1,391 @@
+/* The server: one handler for /api/* and /pay/*, run by Cloudflare Pages
+   Functions (functions/) or by the local node runner (server/dev.mjs).
+   All outside services go through providers.js, which is MOCK ONLY until the
+   manager approves real connections. */
+import '../public/js/core.js';
+import '../public/js/providers.js';
+import { loadState, isEmpty, importStatements, W } from './db.js';
+import { payPage, simplePage } from './pay-page.js';
+
+const Core = globalThis.ShavitCore;
+const D = Core.dates;
+const clone = o => JSON.parse(JSON.stringify(o));
+const newId = p => p + Math.random().toString(36).slice(2, 8).padEnd(6, '0');
+const newToken = () => Array.from({ length: 3 }, () => Math.random().toString(36).slice(2, 9)).join('');
+const nowIso = () => new Date().toISOString();
+function nowText(d = new Date()) {
+  try {
+    const f = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d);
+    const g = t => f.find(x => x.type === t).value;
+    return `${+g('day')}.${+g('month')}.${g('year')} ${g('hour')}:${g('minute')}`;
+  } catch (e) { return d.toISOString().slice(0, 16).replace('T', ' '); }
+}
+
+class HttpError extends Error { constructor(status, message, data) { super(message); this.status = status; this.data = data; } }
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+const html = (body, status = 200) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+async function body(req) { try { return await req.json(); } catch (e) { throw new HttpError(400, 'גוף הבקשה אינו JSON תקין'); } }
+
+/* ---------- outside services (mock only) ---------- */
+function services(env, db, origin, st) {
+  const mode = env.INTEGRATIONS || 'mock';
+  if (mode !== 'mock') throw new HttpError(503, 'חיבורים אמיתיים עוד לא אושרו. INTEGRATIONS חייב להיות "mock".');
+  return globalThis.ShavitProviders.make({
+    now: nowText, base: origin, settings: () => (st && st.settings) || {},
+    log: e => W.log(db, e).run(),
+  });
+}
+
+/* ---------- checking incoming bookings ---------- */
+const KINDS = ['stay', 'block', 'meal'], STATUSES = ['confirmed', 'cancelled'];
+function cleanBooking(b) {
+  if (!b || typeof b !== 'object' || !b.id) throw new HttpError(400, 'הזמנה בלי מזהה');
+  if (!KINDS.includes(b.kind)) throw new HttpError(400, `סוג הזמנה לא מוכר: ${b.kind}`);
+  if (!STATUSES.includes(b.status)) throw new HttpError(400, `סטטוס לא מוכר: ${b.status}`);
+  if (!D.isDate(b.from) || !D.isDate(b.to)) throw new HttpError(400, 'תאריך לא תקין');
+  if (b.unit != null && !Core.UNITS.some(u => u.id === +b.unit)) throw new HttpError(400, `אין יחידה ${b.unit}`);
+  b.unit = b.unit == null || b.unit === '' ? null : +b.unit;
+  for (const k of ['addons', 'payments', 'invoices', 'log']) if (!Array.isArray(b[k])) b[k] = [];
+  b.guest = Object.assign({ name: '', phone: '', email: '', idNo: '' }, b.guest || {});
+  delete b.isNew;
+  return b;
+}
+// Payments, invoices and a card that arrived from the payment provider are
+// kept even if the screen that saves the booking had an older copy.
+function mergeBooking(old, b) {
+  if (!old) return b;
+  const k = x => x.id || JSON.stringify([x.amount, x.at, x.ref, x.docnum]);
+  for (const f of ['payments', 'invoices']) {
+    const have = new Set(b[f].map(k));
+    for (const x of old[f] || []) if (x.gw && !have.has(k(x))) b[f].push(x);
+  }
+  if (!b.card && old.card && old.card.gw) b.card = old.card;
+  const hv = new Set(b.log.map(x => x.at + x.text));
+  for (const x of old.log || []) if (!hv.has(x.at + x.text)) b.log.push(x);
+  b.sent = Object.assign({}, old.sent || {}, b.sent || {});
+  b.payToken = b.payToken || old.payToken;
+  b.createdAt = old.createdAt || b.createdAt;
+  return b;
+}
+
+/* ---------- channel manager: push what changed to Booking.com (via Beds24, mocked) ---------- */
+const holds = b => b && (b.kind === 'stay' || b.kind === 'block') && b.unit;
+function nightsOf(b) { return holds(b) ? D.range(b.from, D.diff(b.from, b.to)).map(d => `${b.unit}|${d}`) : []; }
+async function pushChannel(st, keys, svc) {
+  const today = D.todayIL(), last = D.add(today, 500);
+  const C = Core.make(() => st);
+  const changes = [...new Set(keys)].map(k => k.split('|')).filter(([u, d]) => +u > 0 && d >= today && d <= last)
+    .sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1])).map(([u, d]) => C.channelDay(+u, d));
+  for (let i = 0; i < changes.length; i += 300) await svc.beds24.pushCalendar(changes.slice(i, i + 300));
+  return changes.length;
+}
+function periodKeys(oldP, newP) {
+  const today = D.todayIL(), last = D.add(today, 365);
+  const byId = l => Object.fromEntries((l || []).map(p => [p.id, JSON.stringify(p)]));
+  const a = byId(oldP), b = byId(newP), keys = [];
+  for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (a[id] === b[id]) continue;
+    for (const s of [a[id], b[id]]) {
+      if (!s) continue;
+      const p = JSON.parse(s), from = p.from > today ? p.from : today, to = p.to < last ? p.to : last;
+      for (const d of D.range(from, D.diff(from, to) + 1)) for (const u of Core.UNITS) keys.push(`${u.id}|${d}`);
+    }
+  }
+  return keys;
+}
+
+/* ---------- POST /api/sync: the screens send only what changed ---------- */
+async function sync(db, env, ch, origin) {
+  const st = await loadState(db, { logLimit: 0 });
+  const next = clone(st);
+  const stm = [], keys = [], toBeds24 = [];
+  const changedBookings = [];
+  for (const [id, raw] of Object.entries(ch.bookings || {})) {
+    const i = next.bookings.findIndex(x => x.id === id), old = i >= 0 ? next.bookings[i] : null;
+    if (raw === null) { if (old) { next.bookings.splice(i, 1); stm.push(W.deleteBooking(db, id)); keys.push(...nightsOf(old)); } continue; }
+    const b = mergeBooking(old, cleanBooking(Object.assign({}, raw, { id })));
+    if (!b.payToken) b.payToken = newToken();
+    if (!b.createdAt) b.createdAt = nowIso();
+    if (i >= 0) next.bookings[i] = b; else next.bookings.push(b);
+    changedBookings.push(b);
+    keys.push(...nightsOf(old), ...nightsOf(b));
+    const moved = !old || old.unit !== b.unit || old.from !== b.from || old.to !== b.to || old.status !== b.status;
+    if (b.source === 'booking' && b.kind === 'stay' && old && moved) toBeds24.push(b);
+  }
+  const C = Core.make(() => next);
+  const errors = [], warnings = [];
+  for (const b of changedBookings) {
+    for (const [level, , msg] of C.checkStay(b)) {
+      if (level === 'err' && b.status !== 'cancelled') errors.push(msg);
+      else if (level === 'warn' && b.status !== 'cancelled') warnings.push(msg);
+    }
+  }
+  if (errors.length) throw new HttpError(409, errors[0], { errors });
+  for (const b of changedBookings) stm.push(W.booking(db, b));
+  for (const [id, g] of Object.entries(ch.guests || {})) stm.push(g === null ? W.deleteGuest(db, id) : W.guest(db, Object.assign({}, g, { id })));
+  for (const [d, t] of Object.entries(ch.notes || {})) { if (!D.isDate(d)) throw new HttpError(400, 'תאריך הערה לא תקין'); stm.push(W.note(db, d, t)); }
+  for (const [k, r] of Object.entries(ch.rules || {})) { stm.push(W.rule(db, k, r)); keys.push(k); }
+  for (const pl of ['direct', 'booking']) for (const [k, o] of Object.entries((ch.ov || {})[pl] || {})) { stm.push(W.price(db, pl, k, o)); if (pl === 'booking') keys.push(k); }
+  if (ch.periods) {
+    if (!Array.isArray(ch.periods) || !ch.periods.length) throw new HttpError(400, 'צריך לפחות מחירון אחד');
+    for (const p of ch.periods) if (!D.isDate(p.from) || !D.isDate(p.to) || p.to < p.from) throw new HttpError(400, `טווח תאריכים לא תקין במחירון ${p.name || ''}`);
+    stm.push(...W.periods(db, ch.periods)); keys.push(...periodKeys(st.periods, ch.periods)); next.periods = ch.periods;
+  }
+  for (const k of ['settings', 'addonCatalog', 'wholeClosed']) if (ch[k] !== undefined) { stm.push(W.setting(db, k, ch[k])); next[k] = ch[k]; }
+  if (ch.clearApiLog) stm.push(W.clearLog(db));
+  for (const [k, r] of Object.entries(ch.rules || {})) { if (r) next.rules[k] = r; else delete next.rules[k]; }
+  for (const pl of ['direct', 'booking']) for (const [k, o] of Object.entries((ch.ov || {})[pl] || {})) { if (o) next.ov[pl][k] = o; else delete next.ov[pl][k]; }
+  if (stm.length) await db.batch(stm);
+  // After the save: tell the channel manager (mock).
+  const svc = services(env, db, origin, next);
+  const pushed = await pushChannel(next, keys, svc);
+  for (const b of toBeds24) await svc.beds24.updateBooking(b);
+  return { ok: true, saved: stm.length, channelDays: pushed, warnings: [...new Set(warnings)] };
+}
+
+/* ---------- stage 4: payments ---------- */
+function amountFor(b, kind, C) {
+  const t = C.totals(b);
+  if (kind === 'guarantee') return 1;
+  if (kind === 'balance') return t.balance;
+  return t.depositDue > 0 ? t.depositDue : t.balance;
+}
+async function findByToken(db, token) {
+  if (!token || token.length < 12) return null;
+  const r = await db.prepare('SELECT id FROM bookings WHERE pay_token = ?').bind(token).first();
+  return r ? r.id : null;
+}
+// One place that records a payment or a saved card coming from the payment provider.
+// Safe to call twice with the same reference (the provider may retry its callback).
+async function recordGatewayPayment(db, env, origin, ev) {
+  const dup = await db.prepare('SELECT booking_id FROM payment_events WHERE provider = ? AND ref = ?').bind(ev.provider, ev.ref).first();
+  if (dup) return { duplicate: true };
+  const st = await loadState(db, { logLimit: 0 });
+  const b = st.bookings.find(x => x.id === ev.bookingId);
+  if (!b) throw new HttpError(404, 'ההזמנה לא נמצאה');
+  const svc = services(env, db, origin, st);
+  const at = nowText();
+  let invoice = null;
+  if (ev.kind === 'guarantee') {
+    b.card = { token: ev.token, last4: ev.last4, exp: ev.exp, gw: true };
+    b.log.push({ at, text: `האורח הזין כרטיס ביטחון ${ev.last4} דרך הלינק (מדומה)` });
+  } else {
+    const p = { id: newId('p'), amount: ev.amount, at, method: 'אשראי', ref: `${ev.provider === 'zcredit' ? 'ZC' : 'IC'}-${ev.ref}`, gw: true };
+    b.payments.push(p);
+    b.log.push({ at, text: `התקבל תשלום ${D.money(ev.amount)} באשראי דרך הלינק (מדומה)` });
+    const r = await svc.icount.createDoc(b, ev.amount, 'אשראי');
+    if (r && r.status) {
+      invoice = { id: newId('i'), pay: b.payments.length - 1, docnum: r.docnum, url: r.doc_url, gw: true };
+      b.invoices.push(invoice);
+      b.log.push({ at, text: `הופקה חשבונית מס/קבלה ${r.docnum} ב-iCount (מדומה)` });
+    }
+    if (b.guest.phone) await svc.whatsapp.send(b.guest.phone, `תודה ${(b.guest.name || '').split(' ')[0]}! קיבלנו תשלום של ${D.money(ev.amount)}.${invoice ? ` החשבונית: ${invoice.url}` : ''}`, 'payment_received');
+  }
+  await db.batch([
+    db.prepare('INSERT INTO payment_events (provider, ref, booking_id, kind, amount, payload, received_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(ev.provider, ev.ref, b.id, ev.kind, ev.amount || 0, JSON.stringify(ev.payload || {}), nowIso()),
+    W.booking(db, b),
+  ]);
+  return { ok: true, booking: b, invoice };
+}
+// Z-Credit callback body -> our event.
+function zcreditEvent(x) {
+  const parts = String(x.UniqueID || x.UniqueId || '').split('-');
+  const kind = x.IsJ5 ? 'guarantee' : parts.length >= 3 ? parts[parts.length - 2] : 'deposit';
+  return { provider: 'zcredit', ref: String(x.ReferenceNumber || ''), bookingId: parts.length >= 3 ? parts.slice(0, -2).join('-') : parts[0], kind, amount: +x.Total || 0, token: x.Token, last4: x.CardNum, exp: x.ExpDate_MMYY, payload: x };
+}
+
+/* ---------- stage 5: bookings coming in from the channel manager ---------- */
+async function channelIn(db, env, origin, payload, source) {
+  const st = await loadState(db, { logLimit: 0 });
+  const before = clone(st.bookings);
+  const m = Core.beds24.toBooking(payload, st.settings);
+  if (!D.isDate(m.from) || !D.isDate(m.to) || !(m.to > m.from)) throw new HttpError(400, 'תאריכים לא תקינים בהזמנה מהערוץ');
+  const r = Core.channelImport(st, m, { newId, nowIso: nowIso(), nowText: nowText(), depositPct: 0 });
+  const stm = [db.prepare('INSERT INTO channel_events (received_at, source, payload, result) VALUES (?, ?, ?, ?)').bind(nowIso(), source, JSON.stringify(payload), JSON.stringify({ action: r.action, bookingId: r.booking && r.booking.id, overbooked: !!r.overbooked }))];
+  if (r.booking) {
+    stm.push(W.booking(db, r.booking));
+    const g = st.guests.find(x => x.id === r.booking.guestId);
+    if (g) stm.push(W.guest(db, g));
+  }
+  await db.batch(stm);
+  const svc = services(env, db, origin, st);
+  if (r.booking) {
+    const old = before.find(x => x.id === r.booking.id);
+    await pushChannel(st, [...nightsOf(old), ...nightsOf(r.booking)], svc);
+    if (r.overbooked && st.settings.managerPhone) {
+      await svc.whatsapp.send(st.settings.managerPhone, `שים לב: הזמנה מבוקינג (${r.booking.guest.name}, ${D.dm(r.booking.from)}–${D.dm(r.booking.to)}) נכנסה כשיחידה ${r.booking.overbooked.wanted} תפוסה. היא בחניה ביומן${r.booking.overbooked.suggest ? `, יחידה ${r.booking.overbooked.suggest} פנויה` : ''}.`, 'overbooking_alert');
+    }
+  }
+  return { ok: true, action: r.action, bookingId: r.booking && r.booking.id, overbooked: !!r.overbooked, reason: r.reason };
+}
+/* ---------- WhatsApp reminders (run by a schedule or the button) ---------- */
+async function runReminders(db, env, origin, send, at = {}) {
+  const st = await loadState(db, { logLimit: 0 });
+  const C = Core.make(() => st);
+  const today = D.isDate(at.today) ? at.today : D.todayIL(), hour = at.hour != null && at.hour !== '' ? +at.hour : D.hourIL();
+  const due = [];
+  for (const b of st.bookings) {
+    const t = C.totals(b);
+    for (const k of Core.dueReminders(b, t, today, hour)) {
+      const m = Core.messages(b, t, `${origin}/pay/${b.payToken}?k=deposit`, b.addons.some(x => x.addonId === 'breakfast')).find(x => x.k === k);
+      due.push({ booking: b, k, title: m.title, text: m.text });
+    }
+  }
+  if (!send) return { today, hour, due: due.map(d => ({ bookingId: d.booking.id, guest: d.booking.guest.name, k: d.k, title: d.title, text: d.text })) };
+  const svc = services(env, db, origin, st);
+  const stm = [];
+  for (const d of due) {
+    await svc.whatsapp.send(d.booking.guest.phone, d.text, d.k);
+    d.booking.sent = Object.assign({}, d.booking.sent, { [d.k]: nowIso() });
+    d.booking.log.push({ at: nowText(), text: `נשלחה אוטומטית הודעת ״${d.title}״ בוואטסאפ (מדומה)` });
+  }
+  for (const b of new Set(due.map(d => d.booking))) stm.push(W.booking(db, b));
+  if (stm.length) await db.batch(stm);
+  return { today, hour, sent: due.length };
+}
+
+function secretOk(req, url, expected) {
+  if (!expected) return false;
+  return url.searchParams.get('s') === expected || req.headers.get('x-shavit-secret') === expected;
+}
+
+/* ---------- router ---------- */
+export async function handle(request, env, ctx) {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+  const method = request.method;
+  const origin = env.PUBLIC_URL || url.origin;
+  const db = env.DB;
+  try {
+    if (!db) throw new HttpError(500, 'אין חיבור למסד הנתונים (DB). ראו README.');
+    const isMock = (env.INTEGRATIONS || 'mock') === 'mock';
+    let m;
+
+    if (path === '/api/health') return json({ app: 'shavit-calendar', stage: 6, integrations: env.INTEGRATIONS || 'mock', empty: await isEmpty(db), time: nowIso() });
+    if (path === '/api/state' && method === 'GET') return json({ state: await loadState(db) });
+    if (path === '/api/import' && method === 'POST') {
+      const b = await body(request);
+      const empty = await isEmpty(db);
+      if (!empty && !(b.force && env.DEMO_MODE === '1')) throw new HttpError(403, 'יש כבר נתונים. איפוס אפשרי רק במצב הדגמה.');
+      if (!b.state || !Array.isArray(b.state.bookings)) throw new HttpError(400, 'חסרים נתונים');
+      for (const x of b.state.bookings) { cleanBooking(x); if (!x.payToken) x.payToken = newToken(); }
+      await db.batch(importStatements(db, b.state));
+      return json({ ok: true, bookings: b.state.bookings.length });
+    }
+    if (path === '/api/sync' && method === 'POST') return json(await sync(db, env, await body(request), origin));
+
+    // Bookings, read-only views (for shavit-bot and checks).
+    if (path === '/api/bookings' && method === 'GET') {
+      const from = url.searchParams.get('from') || D.todayIL(), to = url.searchParams.get('to') || D.add(from, 31);
+      const r = await db.prepare('SELECT data FROM bookings WHERE date_from < ? AND date_to > ? ORDER BY date_from').bind(to, from).all();
+      return json({ from, to, bookings: (r.results || []).map(x => JSON.parse(x.data)) });
+    }
+    if ((m = path.match(/^\/api\/bookings\/([\w-]+)$/)) && method === 'GET') {
+      const r = await db.prepare('SELECT data FROM bookings WHERE id = ?').bind(m[1]).first();
+      if (!r) throw new HttpError(404, 'ההזמנה לא נמצאה');
+      return json({ booking: JSON.parse(r.data) });
+    }
+
+    // Stage 3: prices and rules for a stay (what the bot or a website would offer).
+    if (path === '/api/quote' && (method === 'GET' || method === 'POST')) {
+      const q = method === 'POST' ? await body(request) : Object.fromEntries(url.searchParams);
+      if (!D.isDate(q.from) || !D.isDate(q.to) || !(q.to > q.from)) throw new HttpError(400, 'צריך from ו-to תקינים (YYYY-MM-DD)');
+      const st = await loadState(db, { logLimit: 0 });
+      return json({ from: q.from, to: q.to, units: Core.make(() => st).quote({ from: q.from, to: q.to, adults: +q.adults || 2, children: +q.children || 0, plan: q.plan === 'booking' ? 'booking' : 'direct' }) });
+    }
+
+    // The screens' integration calls (mocked here, logged in D1).
+    if ((m = path.match(/^\/api\/mock\/(zcredit|icount|whatsapp)\/(\w+)$/)) && method === 'POST') {
+      const st = await loadState(db, { logLimit: 0 });
+      const svc = services(env, db, origin, st);
+      if (typeof svc[m[1]][m[2]] !== 'function') throw new HttpError(404, 'אין פעולה כזו');
+      const { args = [] } = await body(request);
+      return json(await svc[m[1]][m[2]](...args));
+    }
+
+    // Stage 4: the payment provider tells us a payment went through.
+    if ((m = path.match(/^\/api\/pay\/callback\/(zcredit)$/)) && method === 'POST') {
+      if (!secretOk(request, url, env.PAY_CALLBACK_SECRET)) throw new HttpError(403, 'סוד לא נכון');
+      const ev = zcreditEvent(await body(request));
+      // With a real provider, here we would also ask Z-Credit to confirm the transaction before trusting it.
+      return json(await recordGatewayPayment(db, env, origin, ev).then(r => ({ ok: true, duplicate: !!r.duplicate, invoice: r.invoice || null })));
+    }
+
+    // Stage 5: channel manager.
+    if (path === '/api/channel/beds24/webhook' && method === 'POST') {
+      if (!secretOk(request, url, env.BEDS24_WEBHOOK_SECRET)) throw new HttpError(403, 'סוד לא נכון');
+      return json(await channelIn(db, env, origin, await body(request), 'webhook'));
+    }
+    if (path === '/api/channel/simulate' && method === 'POST') {
+      if (!isMock) throw new HttpError(403, 'סימולציה רק במצב מדומה');
+      const { kind = 'new' } = await body(request);
+      const st = await loadState(db, { logLimit: 0 });
+      let sample;
+      try { sample = globalThis.ShavitProviders.sampleChannelBooking(st, kind, D.todayIL()); } catch (e) { throw new HttpError(404, e.message); }
+      return json(Object.assign(await channelIn(db, env, origin, sample, 'simulation'), { sample }));
+    }
+    if (path === '/api/channel/pull' && method === 'POST') {
+      const last = await db.prepare("SELECT received_at FROM channel_events WHERE source = 'pull' ORDER BY id DESC LIMIT 1").first();
+      const st = await loadState(db, { logLimit: 0 });
+      const r = await services(env, db, origin, st).beds24.getBookings(last ? last.received_at : D.add(D.todayIL(), -1));
+      const results = [];
+      for (const x of r.data || []) results.push(await channelIn(db, env, origin, x, 'pull'));
+      await db.prepare('INSERT INTO channel_events (received_at, source, payload, result) VALUES (?, ?, ?, ?)').bind(nowIso(), 'pull', '{}', JSON.stringify({ count: results.length })).run();
+      return json({ ok: true, count: results.length, results });
+    }
+    if (path === '/api/channel/full-sync' && method === 'POST') {
+      const { days = 365 } = await body(request).catch(() => ({}));
+      const st = await loadState(db, { logLimit: 0 });
+      const keys = D.range(D.todayIL(), Math.min(+days || 365, 500)).flatMap(d => Core.UNITS.map(u => `${u.id}|${d}`));
+      return json({ ok: true, days: await pushChannel(st, keys, services(env, db, origin, st)) });
+    }
+    if (path === '/api/channel/events' && method === 'GET') {
+      const r = await db.prepare('SELECT id, received_at, source, payload, result FROM channel_events ORDER BY id DESC LIMIT 50').all();
+      return json({ events: (r.results || []).map(x => Object.assign(x, { payload: JSON.parse(x.payload), result: JSON.parse(x.result || 'null') })) });
+    }
+
+    // WhatsApp reminders: GET shows what is due, POST sends it (a schedule calls this every hour).
+    if (path === '/api/reminders' && method === 'GET') return json(await runReminders(db, env, origin, false, { today: url.searchParams.get('today'), hour: url.searchParams.get('hour') }));
+    if (path === '/api/reminders/run' && method === 'POST') {
+      if (env.CRON_SECRET && request.headers.get('x-shavit-secret') !== env.CRON_SECRET && request.headers.get('sec-fetch-site') !== 'same-origin') throw new HttpError(403, 'סוד לא נכון');
+      return json(await runReminders(db, env, origin, true, { today: url.searchParams.get('today'), hour: url.searchParams.get('hour') }));
+    }
+
+    // Stage 4: the permanent payment link the guest gets: /pay/<token>?k=deposit|balance|guarantee
+    if ((m = path.match(/^\/pay\/([a-z0-9]+)(\/simulate)?$/))) {
+      const id = await findByToken(db, m[1]);
+      if (!id) return html(simplePage('הלינק לא נמצא', 'ייתכן שהלינק שגוי. אפשר לפנות אלינו בוואטסאפ.'), 404);
+      const st = await loadState(db, { logLimit: 0 });
+      const C = Core.make(() => st);
+      const b = st.bookings.find(x => x.id === id);
+      const kind = ['deposit', 'balance', 'guarantee'].includes(url.searchParams.get('k')) ? url.searchParams.get('k') : 'deposit';
+      if (b.status === 'cancelled') return html(simplePage('ההזמנה בוטלה', 'אין צורך בתשלום. לשאלות אפשר לפנות אלינו בוואטסאפ.'));
+      if (kind === 'guarantee' && b.card) return html(simplePage('הכרטיס כבר נשמר', `כרטיס שמסתיים ב-${b.card.last4} שמור כביטחון. תודה!`));
+      const amount = amountFor(b, kind, C);
+      if (amount <= 0) return html(simplePage('ההזמנה שולמה במלואה', 'תודה! אין יתרה לתשלום.'));
+      const svc = services(env, db, origin, st);
+      if (m[2] && method === 'POST') { // simulation of the provider's callback (mock mode only)
+        if (!isMock) throw new HttpError(403, 'סימולציה רק במצב מדומה');
+        const form = await request.formData();
+        if (form.get('ok') !== '1') return html(simplePage('התשלום לא עבר', `אפשר לנסות שוב מאותו לינק: <a href="/pay/${m[1]}?k=${kind}">חזרה לתשלום</a>`));
+        const cb = await svc.zcredit.callback(b, amount, kind === 'guarantee');
+        cb.UniqueID = `${b.id}-${kind}-${Date.now()}`;
+        const r = await recordGatewayPayment(db, env, origin, zcreditEvent(cb));
+        return html(simplePage(kind === 'guarantee' ? 'הכרטיס נשמר כביטחון' : 'התשלום התקבל, תודה!',
+          kind === 'guarantee' ? 'לא בוצע חיוב. נתראה בקרוב בצימרים שביט.' : `שולמו ${D.money(amount)}.${r.invoice ? ` <a href="${r.invoice.url}">החשבונית (לדוגמה)</a>` : ''}`));
+      }
+      // Each open makes a fresh payment page at the provider (theirs expire after ~30 minutes).
+      const prov = kind === 'guarantee' ? 'zcredit' : (st.settings.payProvider || 'zcredit');
+      const r = prov === 'icount' ? await svc.icount.createPayPage(b, amount) : await svc.zcredit.createSession(b, amount, kind);
+      const sessionUrl = prov === 'icount' ? r.sale_url : r.Data.SessionUrl;
+      if (!isMock) return Response.redirect(sessionUrl, 302);
+      return html(payPage({ b, kind, amount, sessionUrl, provider: prov, token: m[1], money: D.money, dm: D.dm }));
+    }
+
+    throw new HttpError(404, 'לא נמצא');
+  } catch (e) {
+    if (e instanceof HttpError) return json(Object.assign({ error: e.message }, e.data || {}), e.status);
+    console.error(e);
+    return json({ error: 'תקלה בשרת: ' + (e && e.message) }, 500);
+  }
+}

@@ -1,0 +1,11 @@
+# Hourly reminder trigger for the calendar. Deploy only after approval:
+#   cd cron && wrangler deploy   (and: wrangler secret put CRON_SECRET)
+name = "shavit-reminders-cron"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["0 * * * *"]
+
+[vars]
+CALENDAR_URL = "https://shavit-calendar.pages.dev"

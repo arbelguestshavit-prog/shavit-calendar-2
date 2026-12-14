@@ -245,7 +245,7 @@ const Prices = (() => {
     const S = Store.state;
     const list = () => S.periods.map((p, i) => `<li><span><b>${U.esc(p.name)}</b> <small>${U.dmy(p.from)} עד ${U.dmy(p.to)}</small></span>
       <span><button data-pe="${i}">עריכה</button>${i ? `<button class="ghost" data-pd="${i}">מחיקה</button>` : ''}</span></li>`).join('');
-    const dl = App.dialog('מחירונים לפי טווחי תאריכים', `<p class="muted">מחירון מאוחר ברשימה גובר על מוקדם. מחיר שנקבע ידנית בתא גובר על כל המחירונים.</p><ul class="plist">${list()}</ul>`,
+    const dl = App.dialog('מחירונים לפי טווחי תאריכים', `<p class="muted">מחירון מאוחר ברשימה גובר על מוקדם. מחיר או כלל שנקבעו ידנית בתא גוברים על כל המחירונים. בכל מחירון אפשר לקבוע גם מינימום לילות, מחיר בוקינג באחוזים מעל הישיר והנחה לשהות ארוכה.</p><ul class="plist">${list()}</ul>`,
       [{ label: 'מחירון חדש', cls: 'pri', fn: () => { editPeriod(null); return true; } }]);
     dl.addEventListener('click', e => {
       const ed = e.target.closest('[data-pe]'), del = e.target.closest('[data-pd]');
@@ -266,7 +266,12 @@ const Prices = (() => {
         <label>עד תאריך (כולל)<input type="date" id="pe-to" value="${p.to}"></label>
         <label>אדם נוסף, ישיר<input type="number" id="pe-ed" value="${p.extra.direct}"></label>
         <label>אדם נוסף, בוקינג<input type="number" id="pe-eb" value="${p.extra.booking}"></label>
+        <label>מחיר בוקינג = ישיר + %<input type="number" id="pe-bpct" value="${p.bookingPct ?? ''}" placeholder="ריק = לפי הטבלה"></label>
       </div>
+      <fieldset><legend>מינימום לילות לכניסה ביום (ברירת מחדל של המחירון)</legend><div class="fgrid">
+        ${['א׳–ד׳, ש׳', 'חמישי', 'שישי'].map((n, k) => `<label>${n}<input type="number" min="1" id="pe-mn${k}" value="${(p.minNights || [])[k] || 1}"></label>`).join('')}</div></fieldset>
+      <fieldset><legend>הנחה לשהות ארוכה (מחירון ישיר)</legend><div class="fgrid">
+        ${[0, 1].map(k => `<label>מ-__ לילות<input type="number" min="2" id="pe-ln${k}" value="${((p.los || [])[k] || {}).nights || ''}"></label><label>הנחה %<input type="number" min="0" max="90" id="pe-lp${k}" value="${((p.los || [])[k] || {}).pct || ''}"></label>`).join('')}</div></fieldset>
       <div class="scroll"><table class="ptable"><thead>
         <tr><th></th><th colspan="3">ישיר (בוט)</th><th colspan="3">בוקינג</th></tr>
         <tr><th>יחידה</th><th>א׳–ד׳, ש׳</th><th>חמישי</th><th>שישי</th><th>א׳–ד׳, ש׳</th><th>חמישי</th><th>שישי</th></tr></thead>
@@ -276,6 +281,9 @@ const Prices = (() => {
         p.name = q('#pe-name').value || 'מחירון'; p.from = q('#pe-from').value; p.to = q('#pe-to').value;
         if (!p.from || !p.to || p.to < p.from) { U.toast('טווח תאריכים לא תקין', 'err'); return false; }
         p.extra = { direct: +q('#pe-ed').value, booking: +q('#pe-eb').value };
+        p.bookingPct = q('#pe-bpct').value === '' ? null : +q('#pe-bpct').value;
+        p.minNights = [0, 1, 2].map(k => Math.max(1, +q('#pe-mn' + k).value || 1));
+        p.los = [0, 1].map(k => ({ nights: +q('#pe-ln' + k).value, pct: +q('#pe-lp' + k).value })).filter(x => x.nights > 1 && x.pct > 0);
         for (const inp of dl.querySelectorAll('[data-pp]')) { const [u, pl, k] = inp.dataset.pp.split('|'); p.prices[u][pl][+k] = +inp.value; }
         if (i == null) S.periods.push(p);
         Store.save(); render();

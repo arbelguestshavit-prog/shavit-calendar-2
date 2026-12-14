@@ -331,3 +331,12 @@ h1 .flag{font-size:14px}
   .stack td:empty{display:none}
   .stack tfoot tr{display:grid}
 }
+
+/* stages 2-5: server mode badge, operations on the mocks screen */
+.demo .mode{display:inline-block;margin-inline-start:6px;padding:0 8px;border-radius:10px;background:rgba(0,0,0,.07)}
+.demo .mode.on{background:#2f6b4f;color:#fff}
+.opsgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin:12px 0}
+.ops{background:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.ops h2{font-size:17px;margin:0 0 4px}
+.ops .btns{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+h2.sub{font-size:18px;margin:18px 0 6px}
