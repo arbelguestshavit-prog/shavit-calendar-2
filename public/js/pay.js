@@ -50,6 +50,9 @@ const Pay = (() => {
         <div><small>בקשות פתוחות</small><b>${openReq.length}</b></div>
       </div>
 
+      ${IcountUI.section(b)}
+
+      <h2 class="sub">מסוף Z-Credit ופעולות נוספות (מדומה)</h2>
       <div class="paygrid">
         <section class="card"><h2>חיוב חד פעמי</h2>
           <div class="fgrid">
@@ -329,7 +332,8 @@ const Pay = (() => {
       const b = e.target.closest('button'); if (!b || b.disabled) return;
       b.disabled = true;
       try {
-        if (b.dataset.x) await act(b.dataset.x, b);
+        if (b.dataset.ic) await IcountUI.action(b.dataset.ic, root, B, render);
+        else if (b.dataset.x) await act(b.dataset.x, b);
         else if (b.dataset.req) await reqAct(b.dataset.req, b.dataset.id);
         else if (b.dataset.card) cardAct(b.dataset.card, b.dataset.id);
         else if (b.dataset.hold) await holdAct(b.dataset.hold, b.dataset.id);

@@ -93,7 +93,7 @@ const App = (() => {
     const h = (location.hash || '#board').slice(1);
     const [name, ...rest] = h.split('-');
     const id = rest.join('-');
-    const key = ['prices', 'board', 'booking', 'pay', 'mocks', 'guests', 'reports'].includes(name) ? name : name === 'guest' ? 'guests' : 'board';
+    const key = ['prices', 'board', 'booking', 'pay', 'mocks', 'guests', 'reports'].includes(name) ? name : name === 'guest' ? 'guests' : name === 'demopay' || name === 'demodoc' ? 'demo' : 'board';
     document.querySelectorAll('main > section').forEach(s => { s.hidden = s.id !== 'v-' + key; });
     document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + key || (key === 'booking' && a.getAttribute('href') === '#booking-new' && id === 'new')));
     const el = document.getElementById('v-' + key);
@@ -101,6 +101,7 @@ const App = (() => {
     if (key === 'board') { if (!views.board) { Board.mount(el); views.board = 1; } else Board.render(); }
     if (key === 'booking') { if (!views.booking) { Booking.mount(el); views.booking = 1; } Booking.open(id || 'new', preset); preset = null; }
     if (key === 'pay') { if (!views.pay) { Pay.mount(el); views.pay = 1; } Pay.open(id); }
+    if (key === 'demo') { if (name === 'demopay') IcountUI.payPage(el, id); else IcountUI.docPage(el, id); }
     if (key === 'mocks') mocksView(el);
     if (key === 'guests') { if (!views.guests) { Guests.mount(el); views.guests = 1; } name === 'guest' ? Guests.card(el, id) : Guests.list(el); }
     if (key === 'reports') { if (!views.reports) { Reports.mount(el); views.reports = 1; } Reports.render(el); }
@@ -110,7 +111,7 @@ const App = (() => {
 
   function go(h) { if (location.hash === '#' + h) route(); else location.hash = h; }
   // Re-draw the current screen with fresh data (the booking page keeps its unsaved form).
-  function refresh() { if (!/^#(booking|pay)-/.test(location.hash)) render(); }
+  function refresh() { if (!/^#(booking|pay|demopay)-/.test(location.hash)) render(); }
   function newBooking(o) { preset = o; go('booking-new'); if (location.hash === '#booking-new') { /* handled by route */ } }
 
   {

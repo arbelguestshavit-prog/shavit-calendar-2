@@ -135,6 +135,7 @@ const Booking = (() => {
               <label>מסוף סליקה<select id="pay-prov">${opt({ zcredit: 'Z-Credit', icount: 'מסוף iCount' }, Store.state.settings.payProvider)}</select></label>
             </div>
             <div id="card-box"></div>
+            <div class="iclist"><h3 class="ich">iCount (חיבור דמה)</h3>${IcountUI.lists(b)}</div>
             <div id="pay-box"></div>
           </section>
 
