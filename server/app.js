@@ -37,7 +37,7 @@ function services(env, db, origin, st) {
 }
 
 /* ---------- checking incoming bookings ---------- */
-const KINDS = ['stay', 'block', 'meal'], STATUSES = ['confirmed', 'cancelled'];
+const KINDS = ['stay', 'block', 'meal'], STATUSES = Object.keys(Core.STATUSES);
 function cleanBooking(b) {
   if (!b || typeof b !== 'object' || !b.id) throw new HttpError(400, 'הזמנה בלי מזהה');
   if (!KINDS.includes(b.kind)) throw new HttpError(400, `סוג הזמנה לא מוכר: ${b.kind}`);
@@ -295,7 +295,7 @@ export async function handle(request, env, ctx) {
     }
 
     // The screens' integration calls (mocked here, logged in D1).
-    if ((m = path.match(/^\/api\/mock\/(zcredit|icount|whatsapp)\/(\w+)$/)) && method === 'POST') {
+    if ((m = path.match(/^\/api\/mock\/(zcredit|icount|whatsapp|sms|email)\/(\w+)$/)) && method === 'POST') {
       const st = await loadState(db, { logLimit: 0 });
       const svc = services(env, db, origin, st);
       if (typeof svc[m[1]][m[2]] !== 'function') throw new HttpError(404, 'אין פעולה כזו');

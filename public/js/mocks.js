@@ -12,7 +12,7 @@ const Mock = (() => {
   });
   const delay = () => new Promise(r => setTimeout(r, 250 + Math.random() * 350));
   const out = {};
-  for (const svc of ['beds24', 'zcredit', 'icount', 'whatsapp']) {
+  for (const svc of ['beds24', 'zcredit', 'icount', 'whatsapp', 'sms', 'email']) {
     out[svc] = {};
     for (const fn of Object.keys(P[svc])) {
       out[svc][fn] = async (...args) => {

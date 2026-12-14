@@ -47,6 +47,11 @@
   const round10 = n => Math.round(n / 10) * 10;
   // Day restrictions that stop a sale (on the bot, a website or Booking.com); the manager may override them with a confirmation.
   const RULE_CODES = ['closed', 'minNights', 'maxNights', 'cta', 'ctd'];
+  // Booking statuses. Only "cancelled" frees the unit.
+  const STATUSES = { pending: 'חדשה, ממתינה', confirmed: 'מאושרת', checkedin: 'נכנסו', checkedout: 'יצאו', cancelled: 'בוטלה' };
+  // Where the guest came from (marketing origin), separate from the sales channel ("source") that sets the price list.
+  const ORIGINS = ['בוקינג', 'אתר הבית', 'וואטסאפ', 'טלפון', 'אורח חוזר', 'המלצה', 'פייסבוק', 'אינסטגרם', 'גוגל', 'Airbnb', 'Agoda', 'Expedia', 'צימר360', 'זימרים', 'וואלה צימרים', 'שוברים / חברה', 'סוכן', 'אחר'];
+  const VAT_PCT = 18;
 
   /* ---------- rate plans & rules (stage 3) ----------
      A rate period ("מחירון") covers a date range; a later period wins.
@@ -116,7 +121,7 @@
       let occ = 0, people = 0;
       for (const u of UNITS) {
         const o = occupant(u.id, date);
-        if (o && o.kind === 'stay') { occ++; people += (+o.adults || 0) + (+o.children || 0); }
+        if (o && o.kind === 'stay') { occ++; people += (+o.adults || 0) + (+o.children || 0) + (+o.infants || 0); }
       }
       return { occ, people, pct: Math.round(occ / UNITS.length * 100) };
     }
@@ -150,10 +155,17 @@
       const addons = {};
       let addonSum = 0;
       for (const x of b.addons || []) { const v = lineTotal(x); addons[x.lid] = v; addonSum += v; }
-      const total = lodging + addonSum;
+      const sub = lodging + addonSum;
+      const discount = Math.min(sub, Math.max(0, b.discountType === 'pct' ? Math.round(sub * (+b.discount || 0) / 100) : Math.round(+b.discount || 0)));
+      // Prices include VAT. A tourist / VAT-exempt booking pays the price without VAT.
+      const vatPct = S().settings && S().settings.vatPct != null ? +S().settings.vatPct : VAT_PCT;
+      const gross = sub - discount;
+      const total = b.vatExempt ? Math.round(gross / (1 + vatPct / 100)) : gross;
+      const beforeVat = b.vatExempt ? total : Math.round(gross / (1 + vatPct / 100) * 100) / 100;
+      const vat = b.vatExempt ? 0 : Math.round((total - beforeVat) * 100) / 100;
       const deposit = Math.round(total * (+b.depositPct || 0) / 100);
       const paid = (b.payments || []).reduce((s, p) => s + (+p.amount || 0), 0);
-      return { lodgingRaw: raw, los: override ? null : los, lodgingCalc, lodging, addons, addonSum, total, deposit, paid, balance: total - paid, depositDue: Math.max(0, deposit - paid) };
+      return { lodgingRaw: raw, los: override ? null : los, lodgingCalc, lodging, addons, addonSum, sub, discount, beforeVat, vat, vatPct, vatExempt: !!b.vatExempt, total, deposit, paid, balance: total - paid, depositDue: Math.max(0, deposit - paid) };
     }
 
     /* ---------- one checker for a stay, used by the booking page, the API and the channel import ----------
@@ -178,6 +190,7 @@
           if (range(b.from, Math.max(n, 0)).some(d => rule(+b.unit, d).closed)) out.push(['warn', 'closed', 'חלק מהלילות סגורים למכירה']);
         }
       }
+      if (b.status && !STATUSES[b.status]) out.push(['err', 'status', `סטטוס לא מוכר: ${b.status}`]);
       if (b.kind === 'stay' && !b.unit) out.push(['warn', 'parking', 'ההזמנה תישמר בחניה, בלי יחידה']);
       return out;
     }
@@ -200,7 +213,10 @@
       return { unit, date, price: price('booking', unit, date), numAvail: avail(unit, date, r).n, minStay: r.minNights || 1, maxStay: r.maxNights || 0, closedArrival: !!r.cta, closedDeparture: !!r.ctd };
     }
 
-    return { dayType, period, basePrice, price, extra, rule, active, covers, occupant, conflicts, avail, dayStats, plan, nights, totals, checkStay, quote, channelDay };
+    // Linked units: bookings made together (one guest, several units) share a groupId.
+    const group = b => b && b.groupId ? S().bookings.filter(x => x.groupId === b.groupId && active(x)) : (b ? [b] : []);
+
+    return { dayType, period, basePrice, price, extra, rule, active, covers, occupant, conflicts, avail, dayStats, plan, nights, totals, checkStay, quote, channelDay, group };
   }
 
   /* ---------- WhatsApp messages (same wording on the booking page and in the server's reminder run) ---------- */
@@ -301,5 +317,5 @@
     return { action, booking: b, overbooked };
   }
 
-  root.ShavitCore = { RULE_CODES, dates, UNITS, phoneKey, lineTotal, make, messages, dueReminders, beds24, linkGuest, channelImport };
+  root.ShavitCore = { RULE_CODES, STATUSES, ORIGINS, VAT_PCT, dates, UNITS, phoneKey, lineTotal, make, messages, dueReminders, beds24, linkGuest, channelImport };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

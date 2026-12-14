@@ -59,6 +59,20 @@
         return call('Z-Credit', 'POST', 'https://pci.zcredit.co.il/webcheckout/api/WebCheckout/CreateSession', body,
           { HasError: false, ReturnCode: 0, ReturnMessage: 'Success', Data: { SessionId: sid, SessionUrl: `https://pci.zcredit.co.il/webcheckout/he/${sid}` } });
       },
+      // Charge a saved card token (one-time charge, instalments, or a J5 hold / refund).
+      // kind: 'charge' | 'hold' (תפיסת מסגרת, J5) | 'refund' (זיכוי). creditType: 1 regular, 8 instalments, 6 credit.
+      chargeToken(card, amount, { kind = 'charge', payments = 1, creditType = payments > 1 ? 8 : 1, refOrig = null, holder = '' } = {}) {
+        const body = { TerminalNumber: '***', Password: '***', CardNumber: card && card.token ? card.token : '***', ExpDate_MMYY: card && card.exp, TransactionSum: amount, CreditType: creditType, NumberOfPayments: payments,
+          J: kind === 'hold' ? 5 : 0, TransactionType: kind === 'refund' ? '53' : '01', OriginalZCreditReferenceNumber: refOrig || undefined, CustomerName: holder };
+        return call('Z-Credit', 'POST', 'https://pci.zcredit.co.il/ZCreditWS/api/Transaction/CommitFullTransaction', body,
+          { HasError: false, ReturnCode: 0, ReturnMessage: 'Success', ReferenceNumber: rid('', 9), ApprovalNumber: String(Math.floor(1e6 + Math.random() * 9e6)), CardNum: card && card.last4, Total: amount, NumberOfPayments: payments, IsJ5: kind === 'hold' });
+      },
+      // Check a card and keep a token for later, without charging (אימות ושמירת אשראי).
+      verifyCard(holder) {
+        const body = { TerminalNumber: '***', Password: '***', CardNumber: '(הוזן בעמוד המאובטח של Z-Credit)', J: 2, CustomerName: holder || '' };
+        return call('Z-Credit', 'POST', 'https://pci.zcredit.co.il/ZCreditWS/api/Transaction/CommitFullTransaction', body,
+          { HasError: false, ReturnCode: 0, ReturnMessage: 'Success', Token: rid('tok_', 16), CardNum: String(1000 + Math.floor(Math.random() * 8999)), ExpDate_MMYY: '0' + (1 + Math.floor(Math.random() * 9)) + '2' + (8 + Math.floor(Math.random() * 2)), CardName: 'Visa' });
+      },
       // What Z-Credit posts to our CallbackUrl after the guest pays (simulated).
       callback(b, amount, j5) {
         const res = { SessionId: rid('', 24).toLowerCase(), ReferenceNumber: rid('', 9), Total: amount, CardNum: '4580', ExpDate_MMYY: '0929', Token: j5 ? rid('tok_', 16) : undefined, ApprovalNumber: String(Math.floor(1e6 + Math.random() * 9e6)), IsJ5: !!j5, UniqueID: b.id };
@@ -68,11 +82,17 @@
 
     /* iCount API v3 (tax invoice / receipt, and the terminal's payment page) */
     const icount = {
-      createDoc(b, amount, method) {
-        const body = { cid: '***', user: '***', pass: '***', doctype: 'invrec', client_name: b.guest.name, lang: 'he', currency_code: 'ILS', vat_type: 'included', items: [{ description: b.kind === 'stay' ? `לינה ${dm(b.from)}–${dm(b.to)}` : `הזמנה ${dm(b.from)}`, unitprice_incvat: amount, quantity: 1 }], [method === 'אשראי' ? 'cc' : 'cash']: { sum: amount } };
+      // doctype: invrec (חשבונית מס/קבלה), receipt (קבלה), invoice (חשבונית מס), refund (חשבונית זיכוי).
+      createDoc(b, amount, method, o = {}) {
+        const doctype = o.doctype || 'invrec';
+        const vatExempt = !!(b.vatExempt || o.vatExempt);
+        const body = { cid: '***', user: '***', pass: '***', doctype, client_name: o.toName || b.guest.name, vat_id: o.idNo || b.guest.idNo || undefined, lang: o.lang || 'he', currency_code: o.currency || 'ILS', vat_type: vatExempt ? 'exempt' : 'included', description: o.description || undefined,
+          items: [{ description: o.description || (b.kind === 'stay' ? `לינה ${dm(b.from)}–${dm(b.to)}` : `הזמנה ${dm(b.from)}`), unitprice_incvat: amount, quantity: 1 }],
+          [method === 'אשראי' ? 'cc' : method === 'צ׳ק' ? 'cheques' : method === 'העברה בנקאית' ? 'banktransfer' : 'cash']: { sum: amount } };
+        if (doctype === 'invoice') delete body[method === 'אשראי' ? 'cc' : 'cash'];
         const num = 30000 + Math.floor(Math.random() * 999);
         return call('iCount', 'POST', 'https://api.icount.co.il/api/v3.php/doc/create', body,
-          { status: true, reason: '', doctype: 'invrec', docnum: num, doc_url: `https://app.icount.co.il/doc/${rid('', 12).toLowerCase()}` });
+          { status: true, reason: '', doctype, docnum: num, doc_url: `https://app.icount.co.il/doc/${rid('', 12).toLowerCase()}` });
       },
       createPayPage(b, amount) {
         const body = { cid: '***', user: '***', pass: '***', sum: amount, currency_code: 'ILS', client_name: b.guest.name, description: 'תשלום להזמנה', ipn_url: `${base}/api/pay/callback/icount` };
@@ -91,7 +111,23 @@
       },
     };
 
-    return { mode: 'mock', beds24, zcredit, icount, whatsapp };
+    /* SMS (sample shape of an Israeli SMS gateway such as 019 / InforU; provider not chosen yet) */
+    const sms = {
+      send(phone, text, template) {
+        const to = String(phone || '').replace(/\D/g, '');
+        const body = { source: 'ShavitZim', destinations: [to], message: text, _template: template };
+        return call('SMS', 'POST', 'https://sms.example/api/send (ספק עוד לא נבחר)', body, { status: 0, message: 'SMS will be sent', shipment_id: rid('', 10) });
+      },
+    };
+    /* Email (sample shape of a transactional email API; provider not chosen yet) */
+    const email = {
+      send(to, subject, text, template) {
+        const body = { from: 'צימרים שביט <bookings@shavit.example>', to: [to], subject, text, _template: template };
+        return call('Email', 'POST', 'https://mail.example/v1/send (ספק עוד לא נבחר)', body, { id: rid('msg_', 12), status: 'queued' });
+      },
+    };
+
+    return { mode: 'mock', beds24, zcredit, icount, whatsapp, sms, email };
   }
 
   /* Sample data for trying the channel flow (never sent anywhere). */

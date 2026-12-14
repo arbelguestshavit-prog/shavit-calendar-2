@@ -55,6 +55,12 @@ const Store = (() => {
     return { id, name, from, to, prices, extra: { direct: extra, booking: Math.round(extra * 1.2) } };
   }
 
+  // Fields added from B-On / EZGO: times, infants, discount, VAT exemption, language and terms,
+  // origin, agent, car, notes for the guest vs internal, files, linked units, cards, payment requests, charges.
+  const EXTRA = () => ({ checkinTime: '15:00', checkoutTime: '11:00', infants: 0, discount: 0, discountType: 'sum', vatExempt: false, lang: 'he', terms: null,
+    origin: '', agent: '', car: '', custNotes: '', files: [], groupId: null, voucher: '', cards: [], requests: [], charges: [] });
+  const ORIGIN_OF = { booking: 'בוקינג', bot: 'וואטסאפ', phone: 'טלפון' };
+
   function seed() {
     const t = U.today();
     const d = n => U.add(t, n);
@@ -63,7 +69,7 @@ const Store = (() => {
       id: U.uid('b'), unit: null, kind: 'stay', source: 'phone', status: 'confirmed',
       guest: g('', ''), adults: 2, children: 0, notes: '', priceOverride: null, depositPct: 30,
       addons: { breakfast: { on: false, adults: 2, children: 0, days: 1 }, dinner: { on: false, adults: 2, children: 0, days: 1 } },
-      payments: [], card: null, invoices: [], signature: null,
+      payments: [], card: null, invoices: [], signature: null, ...EXTRA(),
       reminders: { confirm: true, deposit: true, arrival: true, checkin: true, review: false },
       log: [{ at: U.now(), text: 'נוצרה (נתוני דוגמה)' }], extRef: null, payToken: token(), createdAt: new Date(Date.now() - 3 * 864e5).toISOString(),
     }, o);
@@ -133,6 +139,27 @@ const Store = (() => {
     rules[`1|${d(6)}`] = { ctd: true };
     rules[`5|${d(10)}`] = { closed: true };
     for (const b of bookings) b.addons = toLines(b.addons);
+    // Statuses as on a real day: past stays checked out, today's stays checked in, some future ones waiting.
+    let k = 0;
+    for (const b of bookings) {
+      if (b.kind === 'block') { b.origin = ''; continue; }
+      k++;
+      if (!b.origin) b.origin = b.source === 'phone' && k % 4 === 0 ? ['אורח חוזר', 'המלצה', 'אתר הבית', 'פייסבוק'][k % 16 / 4 | 0] : ORIGIN_OF[b.source];
+      if (/^[A-Za-z]/.test(b.guest.name)) { b.lang = ['en', 'en', 'ru'][k % 3]; b.vatExempt = k % 2 === 0; }
+      if (b.status === 'cancelled') continue;
+      if (b.to <= t) b.status = 'checkedout';
+      else if (b.from < t) b.status = 'checkedin';
+      else if (b.from > d(1) && b.source !== 'booking' && k % 5 === 0) b.status = 'pending';
+    }
+    // Linked units: one family took two units together.
+    const grp = U.uid('grp');
+    for (const [unit, adults, children] of [[3, 2, 2], [4, 2, 3]]) bookings.push(B({ unit, from: d(4), to: d(6), source: 'phone', origin: 'המלצה', groupId: grp, guest: g('משפחות שגיא ובר', '052-4441188'), adults, children, depositPct: 50, addons: [], car: '12-345-67', custNotes: 'מגיעים עם כלב קטן, אושר', notes: 'משפחה מורחבת, לשים את היחידות קרובות' }));
+    // A saved card and an open payment request on one booking, so the payment screen shows each part.
+    const ab = bookings.find(b => b.guest.name === 'משפחת אברהם');
+    if (ab) {
+      ab.cards = [{ id: U.uid('c'), token: 'tok_SAMPLE' + Math.random().toString(36).slice(2, 8), last4: '4242', exp: '0828', holder: 'משה אברהם', idNo: '', brand: 'Visa', at: U.now() }];
+      ab.requests = [{ id: U.uid('r'), kind: 'pay', at: U.now(), amount: 800, maxPayments: 3, doctype: 'invrec', channel: 'whatsapp', to: ab.guest.phone, name: ab.guest.name, description: 'יתרה להזמנה', status: 'open' }];
+    }
     // Guest cards, one per phone number.
     const guests = [];
     for (const b of bookings) {
@@ -146,12 +173,12 @@ const Store = (() => {
     if (roi) Object.assign(roi, { blacklist: true, blReason: 'ביטול ברגע האחרון בלי תשלום, ורעש עד מאוחר בביקור הקודם', notes: 'לא לקבל בלי מקדמה מלאה' });
     const cohen = guests.find(x => x.name === 'משפחת כהן');
     if (cohen) Object.assign(cohen, { vip: true, notes: 'אוהבים את יחידה 1. ילד עם אלרגיה לבוטנים.' });
-    return { v: 4, guests, addonCatalog: U.clone(DEFAULT_ADDONS), bookings, notes, periods, rules, ov, wholeClosed: {}, settings: { payProvider: 'zcredit', depositPct: 30 }, apiLog: [] };
+    return { v: 5, guests, addonCatalog: U.clone(DEFAULT_ADDONS), bookings, notes, periods, rules, ov, wholeClosed: {}, settings: { payProvider: 'zcredit', depositPct: 30, vatPct: 18, checkinTime: '15:00', checkoutTime: '11:00' }, apiLog: [] };
   }
 
   let S;
   function load() {
-    try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S.v === 4) return; } } catch (e) { /* storage off */ }
+    try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S.v === 5) return; } } catch (e) { /* storage off */ }
     S = seed(); finishSeed(); // older demo data is replaced, it was all sample data anyway
   }
   // Past sample bookings are marked fully paid (needs prices, so runs after S exists).
@@ -208,7 +235,7 @@ const Store = (() => {
   }
   async function refresh() {
     const st = await api('GET', '/api/state');
-    S = Object.assign({ v: 4, apiLog: [] }, st.state);
+    S = Object.assign({ v: 5, apiLog: [] }, st.state);
     synced = snap(S); saveLocal();
     return true;
   }
@@ -228,7 +255,9 @@ const Store = (() => {
 
   /* ---------- prices, rules, occupancy, money: see core.js ---------- */
   const C = Core.make(() => S);
-  const { price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats, nights, totals, plan, active, covers, checkStay, quote, channelDay } = C;
+  const { price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats, nights, totals, plan, active, covers, checkStay, quote, channelDay, group } = C;
+  // Every saved card of a booking: the guarantee card and cards saved on the payment screen.
+  const cards = b => [...(b.card ? [Object.assign({ id: 'guar', guarantee: true }, b.card)] : []), ...(b.cards || [])];
   const lineTotal = Core.lineTotal;
   const catalog = () => S.addonCatalog;
   const hasAddon = (b, id) => b.addons.some(x => x.addonId === id);
@@ -264,7 +293,7 @@ const Store = (() => {
       payments: [], card: null, cardRequest: null, invoices: [], signature: null,
       reminders: { confirm: true, deposit: true, arrival: true, checkin: true, review: false },
       log: [], extRef: null, isNew: true, payToken: token(), createdAt: new Date().toISOString(),
-    }, o);
+    }, EXTRA(), { checkinTime: S.settings.checkinTime || '15:00', checkoutTime: S.settings.checkoutTime || '11:00', origin: 'טלפון' }, o);
   }
   // The permanent payment link for a booking. In server mode it is our own
   // /pay/<token> page, which makes a fresh provider payment page on every open.
@@ -275,7 +304,7 @@ const Store = (() => {
   return {
     UNITS, WHOLE, SOURCES, addonLine, lineTotal, catalog, hasAddon, guest, findGuest, guestBookings, linkGuest, phoneKey, get state() { return S; }, save, saveLocal, reset,
     price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats, checkStay, quote, channelDay,
-    nights, totals, plan, upsert, get, remove, blank, active, covers, payUrl,
+    nights, totals, plan, upsert, get, remove, blank, active, covers, payUrl, group, cards, EXTRA, STATUSES: Core.STATUSES, ORIGINS: Core.ORIGINS,
     connect, pull, api, get remote() { return remote; },
   };
 })();

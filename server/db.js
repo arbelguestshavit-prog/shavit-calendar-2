@@ -35,7 +35,7 @@ export async function loadState(db, { logLimit = 120 } = {}) {
     ov[r.plan][`${r.unit}|${r.date}`] = o;
   }
   return {
-    v: 4,
+    v: 5,
     bookings: bookings.map(r => Object.assign(P(r.data), { payToken: r.pay_token, createdAt: P(r.data).createdAt || r.created_at })),
     guests: guests.map(r => P(r.data)),
     periods: periods.map(r => P(r.data)),
@@ -56,11 +56,11 @@ export const W = {
   booking: (db, b) => {
     const data = Object.assign({}, b);
     delete data.isNew;
-    return db.prepare(`INSERT INTO bookings (id, kind, status, source, unit, date_from, date_to, guest_id, ext_ref, beds24_id, pay_token, data, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    return db.prepare(`INSERT INTO bookings (id, kind, status, source, unit, date_from, date_to, guest_id, ext_ref, beds24_id, pay_token, data, created_at, updated_at, group_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, status=excluded.status, source=excluded.source, unit=excluded.unit, date_from=excluded.date_from,
-        date_to=excluded.date_to, guest_id=excluded.guest_id, ext_ref=excluded.ext_ref, beds24_id=excluded.beds24_id, pay_token=excluded.pay_token, data=excluded.data, updated_at=excluded.updated_at`)
-      .bind(b.id, b.kind, b.status, b.source, b.unit || null, b.from, b.to, b.guestId || null, b.extRef || null, b.beds24Id || null, b.payToken || null, J(data), b.createdAt || nowIso(), nowIso());
+        date_to=excluded.date_to, guest_id=excluded.guest_id, ext_ref=excluded.ext_ref, beds24_id=excluded.beds24_id, pay_token=excluded.pay_token, data=excluded.data, updated_at=excluded.updated_at, group_id=excluded.group_id`)
+      .bind(b.id, b.kind, b.status, b.source, b.unit || null, b.from, b.to, b.guestId || null, b.extRef || null, b.beds24Id || null, b.payToken || null, J(data), b.createdAt || nowIso(), nowIso(), b.groupId || null);
   },
   deleteBooking: (db, id) => db.prepare('DELETE FROM bookings WHERE id = ?').bind(id),
   guest: (db, g) => db.prepare(`INSERT INTO guests (id, phone_key, name, blacklist, data, updated_at) VALUES (?, ?, ?, ?, ?, ?)
