@@ -720,8 +720,6 @@ const Booking = (() => {
       }
       if (e.target.dataset.k === 'discountType') { summary(); return; }
       if (e.target.id === 'pay-prov') { Store.state.settings.payProvider = e.target.value; Store.save(); payBox(); return; }
-      // Guest counts re-draw the page only once the field is done (not on every key), so typing is not cut off.
-      if (e.target.dataset.re && e.target.type === 'number') render();
       if (e.target.dataset.k === 'kind') { if (F.kind === 'block') { F.source = 'phone'; F.reminders = {}; } if (F.kind === 'meal') { F.unit = null; F.to = U.add(F.from, 1); if (!F.addons.length) { const a = Store.catalog().find(x => x.id === 'breakfast'); if (a) F.addons.push(Store.addonLine(a, F)); } } if (F.kind === 'stay' && !F.unit) F.unit = 1; render(); }
     });
     // A press on a button must not be lost when the field being typed in re-draws the page on blur.

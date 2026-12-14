@@ -141,6 +141,22 @@ await step('server mode: the guest pays through the permanent link; the booking 
   assert.equal(got.invoices.length, 1);
 });
 
+await step('server mode: a payment recorded on the payments screen is saved, also after fresh data arrived', async () => {
+  await page.evaluate(() => { location.hash = 'board'; });
+  await page.waitForTimeout(300);
+  await page.evaluate(id => { location.hash = 'pay-' + id; }, newId);
+  await page.waitForSelector('[data-x="manual"]');
+  await page.waitForTimeout(1500); // the background pull replaces the state meanwhile
+  const before = (await api(`/api/bookings/${newId}`)).booking.payments.length;
+  await page.click('[data-x="manual"]');
+  await page.fill('#mp-amt', '100');
+  await page.click('dialog[open] [data-i="0"]');
+  let got;
+  for (let i = 0; i < 20; i++) { await page.waitForTimeout(250); got = (await api(`/api/bookings/${newId}`)).booking; if (got.payments.length > before) break; }
+  assert.equal(got.payments.length, before + 1, 'payment reached the server');
+  assert.equal(got.payments.at(-1).amount, 100);
+});
+
 await step('server mode: no errors in the browser console', async () => { assert.deepEqual(errors, []); });
 
 // ---- browser-only (static preview) ----

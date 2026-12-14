@@ -292,6 +292,9 @@ const Store = (() => {
     save();
   }
   const get = id => S.bookings.find(b => b.id === id);
+  // A screen may hold a booking object while fresh data replaces the whole state (server pull).
+  // Before saving, put that object back in the state so its changes are not lost.
+  function keep(b) { if (!b || !b.id) return b; const i = S.bookings.findIndex(x => x.id === b.id); if (i >= 0 && S.bookings[i] !== b) S.bookings[i] = b; return b; }
   function remove(id) { S.bookings = S.bookings.filter(b => b.id !== id); save(); }
   function blank(o = {}) {
     const t = U.today();
@@ -314,7 +317,7 @@ const Store = (() => {
   return {
     UNITS, WHOLE, SOURCES, addonLine, lineTotal, catalog, hasAddon, guest, findGuest, guestBookings, linkGuest, phoneKey, get state() { return S; }, save, saveLocal, reset,
     price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats, checkStay, quote, channelDay,
-    freeze, nights, totals, plan, upsert, get, remove, blank, active, covers, payUrl, group, cards, EXTRA, STATUSES: Core.STATUSES, ORIGINS: Core.ORIGINS,
+    freeze, nights, totals, plan, upsert, get, keep, remove, blank, active, covers, payUrl, group, cards, EXTRA, STATUSES: Core.STATUSES, ORIGINS: Core.ORIGINS,
     connect, pull, api, get remote() { return remote; },
   };
 })();

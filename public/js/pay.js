@@ -33,7 +33,7 @@ const Pay = (() => {
   }
   function persist(text) {
     if (text) B.log.push({ at: U.now(), text });
-    Store.save();
+    Store.keep(B); Store.save();
     render();
   }
   function chargeLog(kind, amount, card, ref, extra = {}) {
@@ -189,7 +189,7 @@ const Pay = (() => {
         chargeLog('session', amt, null, r.Data.SessionId.slice(0, 10), { payments: n });
         root.querySelector('#c-out').innerHTML = `<div class="session"><p>נוצר עמוד תשלום מאובטח על ${U.money(amt)}${n > 1 ? ` ב-${n} תשלומים` : ''}:</p><code dir="ltr">${U.esc(r.Data.SessionUrl)}</code>
           <div class="btns"><button class="pri" data-x="sessok" data-amt="${amt}" data-n="${n}" data-doc="${doc}">סימולציה: התשלום הצליח</button><button class="ghost" data-x="sessfail">סימולציה: נכשל</button></div></div>`;
-        Store.save(); return;
+        Store.keep(B); Store.save(); return;
       }
       const c = card(cid);
       const r = await Mock.zcredit.chargeToken(c, amt, { payments: n, creditType: type, holder: c.holder });
@@ -345,6 +345,7 @@ const Pay = (() => {
     root = el;
     root.addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b || b.disabled) return;
+      if (B) B = Store.get(B.id) || B; // fresh data may have replaced the state since the screen opened
       b.disabled = true;
       try {
         if (b.dataset.ic) await IcountUI.action(b.dataset.ic, root, B, render);

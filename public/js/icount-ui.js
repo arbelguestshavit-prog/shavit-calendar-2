@@ -61,15 +61,15 @@ const IcountUI = (() => {
 
   async function action(a, root, b, rerender) {
     const v = sel => root.querySelector(sel) && root.querySelector(sel).value;
-    if (a === 'client') { const r = IC.createOrUpdateClient(b); Store.save(); rerender(); U.toast(`לקוח דמה ${r.client_id} ${r.new_client ? 'נוצר' : 'עודכן'}`, 'ok'); return; }
+    if (a === 'client') { const r = IC.createOrUpdateClient(b); Store.keep(b); Store.save(); rerender(); U.toast(`לקוח דמה ${r.client_id} ${r.new_client ? 'נוצר' : 'עודכן'}`, 'ok'); return; }
     if (a === 'link') {
       const r = IC.createPaymentLink(b, +v('#ic-amt'));
       if (!r.status) return U.toast(r.reason, 'err');
-      Store.save(); rerender();
+      Store.keep(b); Store.save(); rerender();
       root.querySelector('#ic-link').innerHTML = `<div class="session"><p>נוצר לינק תשלום דמה:</p><code dir="ltr">${U.esc(r.sale_url)}</code><div class="btns"><a class="btn pri" href="#demopay-${U.esc(r.sale_uniqid)}">פתיחת עמוד התשלום הדמה</a></div></div>`;
       return;
     }
-    if (a === 'store') { const r = IC.storeCard(b); Store.save(); rerender(); U.toast(`נשמר כרטיס דמה ${r.cc_token_id}`, 'ok'); return; }
+    if (a === 'store') { const r = IC.storeCard(b); Store.keep(b); Store.save(); rerender(); U.toast(`נשמר כרטיס דמה ${r.cc_token_id}`, 'ok'); return; }
     if (a === 'charge') {
       const amt = +v('#ic-camt'), reason = v('#ic-reason'), tok = v('#ic-tok');
       if (!(amt > 0)) return U.toast('סכום לא תקין', 'err');
@@ -77,14 +77,14 @@ const IcountUI = (() => {
         [{ label: 'כן, לחייב (דמה)', cls: 'danger', fn: () => {
           const r = IC.chargeStoredCard(b, amt, reason, { tokenId: tok, confirmed: true });
           if (!r.status) { U.toast(r.reason, 'err'); return false; }
-          Store.save(); rerender(); U.toast(`חיוב דמה עבר, הופק ${r.doc.docnum}`, 'ok'); return true;
+          Store.keep(b); Store.save(); rerender(); U.toast(`חיוב דמה עבר, הופק ${r.doc.docnum}`, 'ok'); return true;
         } }]);
       return;
     }
     if (a === 'doc') {
       const all = IC.itemsFor(b), items = [...root.querySelectorAll('[data-it]')].filter(c => c.checked).map(c => all[+c.dataset.it]);
       const method = v('#ic-method'), sum = items.reduce((s, i) => s + i.unitprice_incvat * (i.quantity || 1), 0);
-      const go = () => { const r = IC.createInvoiceReceipt(b, method, items); if (!r.status) { U.toast(r.reason, 'err'); return false; } Store.save(); rerender(); U.toast(`הופק מסמך דמה ${r.doc.docnum}`, 'ok'); return true; };
+      const go = () => { const r = IC.createInvoiceReceipt(b, method, items); if (!r.status) { U.toast(r.reason, 'err'); return false; } Store.keep(b); Store.save(); rerender(); U.toast(`הופק מסמך דמה ${r.doc.docnum}`, 'ok'); return true; };
       const bal = Store.totals(b).balance;
       if (sum > bal) App.dialog('הסכום גבוה מהיתרה', `<p>המסמך על ${U.money(sum)}, והיתרה של ההזמנה ${U.money(Math.max(0, bal))}. אחרי המסמך יופיע תשלום יתר.</p>`, [{ label: 'להפיק בכל זאת (דמה)', cls: 'danger', fn: go }]);
       else go();

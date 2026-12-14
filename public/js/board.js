@@ -264,7 +264,7 @@ const Board = (() => {
     if (st === 'cancelled') return popAction('cancel');
     const was = b.status;
     b.status = st; b.log.push({ at: U.now(), text: `סטטוס שונה מ״${ST[was]}״ ל״${ST[st]}״` });
-    Store.save(); render();
+    Store.keep(b); Store.save(); render();
     if (was === 'cancelled') { if (b.source === 'booking') Mock.beds24.updateBooking(b); else if (b.unit) Mock.beds24.pushCalendar(U.range(b.from, U.diff(b.from, b.to)).map(d => ({ unit: +b.unit, date: d, numAvail: 0 }))); }
     U.toast(`${b.guest.name}: ${ST[st]}`, 'ok');
   }
@@ -279,7 +279,7 @@ const Board = (() => {
     if (a === 'cancel') {
       closePop();
       App.dialog('ביטול ההזמנה', `<p>לבטל את ההזמנה של <b>${U.esc(b.guest.name)}</b> (${U.dm(b.from)}–${U.dm(b.to)})? היחידה תתפנה למכירה.</p>`, [{ label: 'ביטול ההזמנה', cls: 'danger', fn: () => {
-        b.status = 'cancelled'; b.log.push({ at: U.now(), text: 'ההזמנה בוטלה מהלוח' }); Store.save(); render();
+        b.status = 'cancelled'; b.log.push({ at: U.now(), text: 'ההזמנה בוטלה מהלוח' }); Store.keep(b); Store.save(); render();
         if (b.source === 'booking') Mock.beds24.updateBooking(b); else if (b.unit) Mock.beds24.pushCalendar(U.range(b.from, U.diff(b.from, b.to)).map(d => ({ unit: +b.unit, date: d, numAvail: 1 })));
         U.toast('ההזמנה בוטלה והיחידה התפנתה', 'ok'); return true;
       } }]);
