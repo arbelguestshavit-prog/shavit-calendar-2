@@ -53,7 +53,6 @@ const Board = (() => {
         <div class="seg" role="group" aria-label="טווח">
           <button data-days="7" class="${V.days === 7 ? 'on' : ''}">7 ימים</button>
           <button data-days="31" class="${V.days === 31 ? 'on' : ''}">31 ימים</button>
-          <button data-view="month">חודש</button>
         </div>
         <button class="save" data-new="1">+ הזמנה חדשה</button>
       </div>
