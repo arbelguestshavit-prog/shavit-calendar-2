@@ -375,6 +375,14 @@ const Booking = (() => {
     const errs = warnings().filter(w => w[0] === 'err');
     if (errs.length && b.status !== 'cancelled') { U.toast(errs[0][1], 'err'); return; }
     if (b.kind !== 'block' && !b.guest.name.trim()) { U.toast('צריך שם אורח', 'err'); root.querySelector('[data-k="guest.name"]').focus(); return; }
+    // Day restrictions (closed, no check-in/out, min/max nights): the manager may override, after confirming.
+    const broken = b.status !== 'cancelled' && b.kind === 'stay' ? Store.checkStay(b).filter(([lv, code]) => lv === 'warn' && ShavitCore.RULE_CODES.includes(code)) : [];
+    if (broken.length && !b._ruleOk) {
+      App.dialog('ההזמנה עוברת על הגבלות של היום', `<ul>${broken.map(x => `<li class="msg warn">${U.esc(x[2])}</li>`).join('')}</ul><p>בבוט ובבוקינג אי אפשר להזמין כך. לשמור בכל זאת?</p>`,
+        [{ label: 'כן, לשמור בכל זאת', cls: 'danger', fn: () => { b._ruleOk = true; save(); return true; } }]);
+      return;
+    }
+    delete b._ruleOk;
     const gm = matchGuest();
     if (gm && gm.blacklist && b.isNew && !b._blOk) {
       App.dialog('האורח ברשימה השחורה', `<p class="msg err big">${U.esc(gm.name)} ברשימה השחורה${gm.blReason ? ': ' + U.esc(gm.blReason) : ''}</p><p>ליצור את ההזמנה בכל זאת?</p>`,

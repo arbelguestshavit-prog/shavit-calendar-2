@@ -107,7 +107,7 @@ test('channelDay: what Booking.com gets for a day', () => {
   const st = state({ bookings: [stay({ id: 'a', unit: 1, from: '2027-03-05', to: '2027-03-07' })] });
   st.rules['2|2027-03-04'] = { cta: true };
   const C = Core.make(() => st);
-  assert.deepEqual(C.channelDay(1, '2027-03-05'), { unit: 1, date: '2027-03-05', price: 1600, numAvail: 0, minStay: 2, closedArrival: false, closedDeparture: false });
+  assert.deepEqual(C.channelDay(1, '2027-03-05'), { unit: 1, date: '2027-03-05', price: 1600, numAvail: 0, minStay: 2, maxStay: 0, closedArrival: false, closedDeparture: false });
   assert.equal(C.channelDay(2, '2027-03-04').closedArrival, true);
   assert.equal(C.channelDay(2, '2027-03-04').numAvail, 1);
 });
@@ -118,4 +118,17 @@ test('dates are safe across time zones and month ends', () => {
   assert.equal(D.diff('2026-12-30', '2027-01-02'), 3);
   assert.equal(D.isDate('2027-02-30'), false);
   assert.equal(D.isDate('2027-02-28'), true);
+});
+
+test('maximum nights: a warning for the manager, not sellable on the bot, sent to Booking.com', () => {
+  const st = state();
+  st.rules['1|2027-03-01'] = { maxNights: 2 };
+  const C = Core.make(() => st);
+  assert.deepEqual(C.checkStay(stay({ from: '2027-03-01', to: '2027-03-04' })).map(x => x[0] + ':' + x[1]), ['warn:maxNights']);
+  assert.equal(C.checkStay(stay({ from: '2027-03-01', to: '2027-03-03' })).length, 0);
+  const q = C.quote({ from: '2027-03-01', to: '2027-03-04' });
+  assert.equal(q.find(x => x.unit === 1).available, false);
+  assert.equal(q.find(x => x.unit === 2).available, true);
+  assert.equal(C.channelDay(1, '2027-03-01').maxStay, 2);
+  assert.ok(Core.RULE_CODES.includes('maxNights'));
 });

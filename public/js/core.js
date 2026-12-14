@@ -45,6 +45,8 @@
   const phoneKey = p => { const d = String(p || '').replace(/\D/g, ''); return d.length < 7 ? '' : d.replace(/^0/, '972'); };
   const lineTotal = x => x.mode === 'item' ? (+x.qty || 0) * (+x.price || 0) : ((+x.adults || 0) * (+x.adult || 0) + (+x.children || 0) * (+x.child || 0)) * (+x.days || 0);
   const round10 = n => Math.round(n / 10) * 10;
+  // Day restrictions that stop a sale (on the bot, a website or Booking.com); the manager may override them with a confirmation.
+  const RULE_CODES = ['closed', 'minNights', 'maxNights', 'cta', 'ctd'];
 
   /* ---------- rate plans & rules (stage 3) ----------
      A rate period ("מחירון") covers a date range; a later period wins.
@@ -170,6 +172,7 @@
           const r = rule(+b.unit, b.from), r2 = rule(+b.unit, b.to);
           const n = diff(b.from, b.to);
           if (r.minNights > n) out.push(['warn', 'minNights', `מינימום ${r.minNights} לילות בכניסה ב-${dm(b.from)}`]);
+          if (r.maxNights > 0 && n > r.maxNights) out.push(['warn', 'maxNights', `מקסימום ${r.maxNights} לילות בכניסה ב-${dm(b.from)}`]);
           if (r.cta) out.push(['warn', 'cta', `${dm(b.from)} מסומן ״אין כניסה״`]);
           if (r2.ctd) out.push(['warn', 'ctd', `${dm(b.to)} מסומן ״אין יציאה״`]);
           if (range(b.from, Math.max(n, 0)).some(d => rule(+b.unit, d).closed)) out.push(['warn', 'closed', 'חלק מהלילות סגורים למכירה']);
@@ -187,14 +190,14 @@
         const issues = checkStay(b);
         const t = totals(b);
         return { unit: u.id, name: u.name, type: u.type, max: u.max, nights: n, total: t.lodging, los: t.los,
-          available: !issues.some(i => i[0] === 'err' || ['closed', 'minNights', 'cta', 'ctd'].includes(i[1])), issues: issues.map(i => ({ level: i[0], code: i[1], text: i[2] })) };
+          available: !issues.some(i => i[0] === 'err' || RULE_CODES.includes(i[1])), issues: issues.map(i => ({ level: i[0], code: i[1], text: i[2] })) };
       });
     }
 
     /* ---------- channel manager (stage 5): what Booking.com should see for a day ---------- */
     function channelDay(unit, date) {
       const r = rule(unit, date);
-      return { unit, date, price: price('booking', unit, date), numAvail: avail(unit, date, r).n, minStay: r.minNights || 1, closedArrival: !!r.cta, closedDeparture: !!r.ctd };
+      return { unit, date, price: price('booking', unit, date), numAvail: avail(unit, date, r).n, minStay: r.minNights || 1, maxStay: r.maxNights || 0, closedArrival: !!r.cta, closedDeparture: !!r.ctd };
     }
 
     return { dayType, period, basePrice, price, extra, rule, active, covers, occupant, conflicts, avail, dayStats, plan, nights, totals, checkStay, quote, channelDay };
@@ -298,5 +301,5 @@
     return { action, booking: b, overbooked };
   }
 
-  root.ShavitCore = { dates, UNITS, phoneKey, lineTotal, make, messages, dueReminders, beds24, linkGuest, channelImport };
+  root.ShavitCore = { RULE_CODES, dates, UNITS, phoneKey, lineTotal, make, messages, dueReminders, beds24, linkGuest, channelImport };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

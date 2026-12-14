@@ -340,3 +340,12 @@ h1 .flag{font-size:14px}
 .ops h2{font-size:17px;margin:0 0 4px}
 .ops .btns{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 h2.sub{font-size:18px;margin:18px 0 6px}
+
+/* day restrictions inside a price cell */
+.pc .rc{display:grid;grid-template-columns:1fr 1fr;gap:3px 6px;margin:4px 0 2px;text-align:start}
+.pc .rc label{display:flex;flex-direction:row;align-items:center;gap:3px;white-space:nowrap;font-size:12px;line-height:1.2;color:var(--mute);cursor:pointer}
+.pc .rc label.on{color:light-dark(#9a3412,#fdba74);font-weight:700}
+.pc .rc input[type=checkbox]{width:14px;height:14px;min-height:0;margin:0;padding:0;flex:none;accent-color:var(--blk)}
+.pc .rc .num input{width:2.4em;min-height:0;height:22px;padding:0 2px;font-size:12px;border-radius:5px;text-align:center;flex:none}
+.pgrid.wide .pc .rc{grid-template-columns:1fr;gap:2px}
+.pgrid.wide .pc .rc label{font-size:11px}

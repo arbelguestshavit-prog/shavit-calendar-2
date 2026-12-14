@@ -77,6 +77,39 @@ await step('server mode: a price changed in the grid is saved and sent to Bookin
   assert.ok(ok, 'price stored');
 });
 
+await step('server mode: day restrictions set right in the grid are saved and enforced on the booking page', async () => {
+  await page.evaluate(() => { location.hash = 'prices'; });
+  await page.waitForSelector('td.pc[data-u="2"] [data-rf="cta"]');
+  const td = page.locator('td.pc[data-u="2"]').nth(4);
+  const date = await td.getAttribute('data-d');
+  await td.locator('[data-rf="cta"]').check();
+  await page.locator('td.pc[data-u="2"]').nth(4).locator('[data-rf="ctd"]').check();
+  const mx = page.locator('td.pc[data-u="2"]').nth(4).locator('[data-rf="maxNights"]');
+  await mx.fill('5'); await mx.press('Tab');
+  const mn = page.locator('td.pc[data-u="2"]').nth(4).locator('[data-rf="minNights"]');
+  await mn.fill('3'); await mn.press('Tab');
+  await page.click('[data-act="save"]');
+  let r;
+  for (let i = 0; i < 20; i++) { await page.waitForTimeout(250); r = (await api('/api/state')).state.rules[`2|${date}`]; if (r && r.maxNights) break; }
+  assert.deepEqual(r, { cta: true, ctd: true, maxNights: 5, minNights: 3 }, JSON.stringify(r));
+  const push = (await api('/api/state')).state.apiLog.find(x => x.url.endsWith('/inventory/rooms/calendar') && x.request.some(q => q.roomId === 500002 && q.calendar.some(c => c.from === date && c.closedArrival)));
+  assert.ok(push, 'sent to Booking.com (mock)');
+  // A booking arriving that day must ask for confirmation.
+  const st = (await api('/api/state')).state;
+  const free = globalThis.ShavitCore.make(() => st).conflicts(2, date, D.add(date, 1)).length === 0;
+  if (free) {
+    await page.evaluate(() => { location.hash = 'booking-new'; });
+    await page.waitForSelector('[data-k="guest.name"]');
+    await page.selectOption('[data-k="unit"]', '2');
+    await page.fill('[data-k="from"]', date); await page.dispatchEvent('[data-k="from"]', 'input');
+    await page.fill('[data-k="to"]', D.add(date, 1)); await page.dispatchEvent('[data-k="to"]', 'input');
+    await page.fill('[data-k="guest.name"]', 'בדיקת הגבלות'); await page.dispatchEvent('[data-k="guest.name"]', 'input');
+    await page.click('#sum-box [data-a="save"]');
+    await page.waitForSelector('dialog[open] >> text=עוברת על הגבלות');
+    await page.click('dialog[open] button.ghost:has-text("סגירה")');
+  }
+});
+
 await step('server mode: a Booking.com booking comes in (simulation) and appears', async () => {
   await page.evaluate(() => { location.hash = 'mocks'; });
   await page.waitForSelector('[data-ch="new"]');

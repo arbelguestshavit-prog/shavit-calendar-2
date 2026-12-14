@@ -1,9 +1,9 @@
 /* Screen 1: prices & availability grid. */
 const Prices = (() => {
-  const V = { start: U.today(), days: 7, plan: 'direct', pending: {}, multi: false, sel: new Set() };
+  const V = { start: U.today(), days: 7, plan: 'direct', pending: {}, multi: false, sel: new Set(), showRules: true };
   const PLAN = { direct: 'ישיר', booking: 'בוקינג' };
   const other = p => p === 'direct' ? 'booking' : 'direct';
-  const RULES = ['closed', 'minNights', 'cta', 'ctd'];
+  const RULES = ['closed', 'minNights', 'maxNights', 'cta', 'ctd'];
   let root;
 
   /* ---- values with unsaved changes layered on top ---- */
@@ -30,7 +30,7 @@ const Prices = (() => {
     const isRule = RULES.includes(f);
     const k = pk(f, isRule ? '*' : plan, u, d);
     const stored = f === 'price' ? Store.price(plan, u, d) : f === 'extra' ? Store.extra(plan, u, d) : Store.rule(u, d)[f];
-    const same = f === 'minNights' ? (+val || 1) === (+stored || 1) : isRule ? !!val === !!stored : +val === +stored;
+    const same = f === 'minNights' ? (+val || 1) === (+stored || 1) : f === 'maxNights' ? (+val || 0) === (+stored || 0) : isRule ? !!val === !!stored : +val === +stored;
     if (val === undefined || same) delete V.pending[k]; else V.pending[k] = val;
   }
 
@@ -63,7 +63,7 @@ const Prices = (() => {
         o[f] = val === '' ? null : +val;
       } else {
         const r = S.rules[ck] || (S.rules[ck] = {});
-        r[f] = f === 'minNights' ? (+val || null) : val;
+        r[f] = f === 'minNights' || f === 'maxNights' ? (+val > (f === 'minNights' ? 1 : 0) ? +val : null) : val;
       }
       if (u !== '0' && (plan === 'booking' || plan === '*')) touched.set(ck, { u: +u, d });
     }
@@ -73,8 +73,7 @@ const Prices = (() => {
     U.toast(`נשמרו ${keys.length} שינויים`, 'ok');
     if (touched.size) {
       const changes = [...touched.values()].map(({ u, d }) => {
-        const r = Store.rule(u, d);
-        return { unit: u, date: d, price: Store.price('booking', u, d), numAvail: Store.avail(u, d).n, minStay: r.minNights || 1, closedArrival: !!r.cta, closedDeparture: !!r.ctd };
+        return Store.channelDay(u, d);
       });
       await Mock.beds24.pushCalendar(changes);
       U.toast(`עודכנו ${changes.length} ימים בבוקינג (מדומה, דרך Beds24)`);
@@ -92,13 +91,14 @@ const Prices = (() => {
     if (r.minNights > 1) tags.push(`<span class="tag">מינ׳ ${r.minNights}</span>`);
     if (r.cta) tags.push('<span class="tag">אין כניסה</span>');
     if (r.ctd) tags.push('<span class="tag">אין יציאה</span>');
+    if (r.maxNights > 0) tags.push(`<span class="tag">מקס׳ ${r.maxNights}</span>`);
     const avCls = a.state === 'free' ? 'g' : a.state === 'booked' ? 'r' : 'k';
     const avTxt = a.state === 'free' ? 'פנוי' : a.state === 'booked' ? 'תפוס' : 'סגור';
     const id = `p-${u}-${d}`;
     return `<td class="pc${chg ? ' chg' : ''}${closedNow && u !== 0 ? ' closed' : ''}${sel ? ' sel' : ''}" data-u="${u}" data-d="${d}">
       <input class="pr" id="${id}" type="text" inputmode="numeric" value="${U.money(p)}" aria-label="מחיר ${PLAN[V.plan]} ${u ? 'יחידה ' + u : 'כל המתחם'} ${U.dm(d)}">
       <div class="alt">${PLAN[other(V.plan)]} ${U.money(alt)}</div>
-      ${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}
+      ${V.showRules && u !== 0 ? ruleCtrls(u, d, r) : tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}
       <div class="cr">
         <span class="av ${avCls}" title="${avTxt}">${a.n}</span>
         ${chg ? '<span class="chgl">שונה</span>' : ''}
@@ -106,6 +106,17 @@ const Prices = (() => {
         <label class="cl"><input type="checkbox" class="clc" ${closedNow ? 'checked' : ''} ${(u === 0 && a.auto) || a.block ? 'disabled' : ''}> סגור</label>
       </div>
     </td>`;
+  }
+
+  // Restrictions edited right in the cell: no check-in, no check-out, minimum and maximum nights.
+  function ruleCtrls(u, d, r) {
+    const k = f => `data-rf="${f}" aria-label="${{ cta: 'אין כניסה', ctd: 'אין יציאה', minNights: 'מינימום לילות', maxNights: 'מקסימום לילות' }[f]} יחידה ${u} ${U.dm(d)}"`;
+    return `<div class="rc">
+      <label class="${r.cta ? 'on' : ''}" title="אין כניסה (צ׳ק-אין) ביום הזה"><input type="checkbox" ${k('cta')} ${r.cta ? 'checked' : ''}> אין כניסה</label>
+      <label class="${r.ctd ? 'on' : ''}" title="אין יציאה (צ׳ק-אאוט) ביום הזה"><input type="checkbox" ${k('ctd')} ${r.ctd ? 'checked' : ''}> אין יציאה</label>
+      <label class="num ${r.minNights > 1 ? 'on' : ''}" title="מינימום לילות לכניסה ביום הזה${r.minFromPeriod ? ' (מהמחירון)' : ''}">מינ׳<input type="number" min="1" inputmode="numeric" ${k('minNights')} value="${r.minNights || 1}"></label>
+      <label class="num ${r.maxNights > 0 ? 'on' : ''}" title="מקסימום לילות לכניסה ביום הזה. ריק = בלי הגבלה">מקס׳<input type="number" min="0" inputmode="numeric" ${k('maxNights')} value="${r.maxNights || ''}" placeholder="–"></label>
+    </div>`;
   }
 
   function render() {
@@ -146,13 +157,14 @@ const Prices = (() => {
       <div class="below">
         <button class="out" data-act="bulk">עדכון גורף</button>
         <button class="out" data-act="periods">מחירונים בין תאריכים</button>
+        <button class="out ${V.showRules ? 'on' : ''}" data-act="rules">${V.showRules ? 'הסתרת הגבלות בתאים' : 'הצגת הגבלות בתאים'}</button>
         <button class="out ${V.multi ? 'on' : ''}" data-act="multi">${V.multi ? 'סיום בחירה מרובה' : 'בחירה מרובה'}</button>
-        <span class="hint">${V.multi ? 'לוחצים על תאים כדי לסמן אותם, ואז קובעים מחיר או סוגרים לכולם' : 'לחיצה על תא פותחת מינימום לילות, חסימת כניסה/יציאה ומחיר לאדם נוסף'}</span>
+        <span class="hint">${V.multi ? 'לוחצים על תאים כדי לסמן אותם, ואז קובעים מחיר או סוגרים לכולם' : 'בכל תא: סגור למכירה, אין כניסה, אין יציאה, מינימום ומקסימום לילות. לחיצה על שטח ריק בתא פותחת את כל ההגדרות של היום'}</span>
       </div>
       ${V.multi && V.sel.size ? selBar() : ''}
       <div class="legend">
         <span><i class="av g">1</i> פנוי למכירה</span><span><i class="av r">0</i> תפוס</span><span><i class="av k">0</i> סגור למכירה</span>
-        <span><i class="sw chg"></i> שינוי שעוד לא נשמר</span><span class="muted">״שמירה״ שולחת את השינויים גם לבוקינג (כרגע מדומה)</span>
+        <span><i class="sw chg"></i> שינוי שעוד לא נשמר</span><span>מינ׳/מקס׳ = מינימום/מקסימום לילות לכניסה ביום הזה</span><span class="muted">״שמירה״ שולחת את השינויים גם לבוקינג (כרגע מדומה)</span>
       </div>`;
   }
 
@@ -162,6 +174,10 @@ const Prices = (() => {
       <label>מחיר <input type="number" id="sb-price" inputmode="numeric" placeholder="₪"></label><button data-sb="price">קבע</button>
       <label>שינוי <input type="number" id="sb-pct" inputmode="numeric" placeholder="%"></label><button data-sb="pct">החל</button>
       <button data-sb="close">סגירה למכירה</button><button data-sb="open">פתיחה</button>
+      <button data-sb="cta1">אין כניסה</button><button data-sb="cta0">לאפשר כניסה</button>
+      <button data-sb="ctd1">אין יציאה</button><button data-sb="ctd0">לאפשר יציאה</button>
+      <label>מינ׳ לילות <input type="number" id="sb-min" min="1" inputmode="numeric"></label><button data-sb="min">קבע</button>
+      <label>מקס׳ לילות <input type="number" id="sb-max" min="0" inputmode="numeric" placeholder="0 = בלי"></label><button data-sb="max">קבע</button>
       <button class="ghost" data-sb="clear">ניקוי בחירה</button></div>`;
   }
 
@@ -175,7 +191,8 @@ const Prices = (() => {
         <label>מחיר בוקינג<input type="number" id="cd-pb" value="${price('booking', u, d)}"></label>
         ${u ? `<label>אדם נוסף ללילה, ישיר<input type="number" id="cd-ed" value="${extra('direct', u, d)}"></label>
         <label>אדם נוסף ללילה, בוקינג<input type="number" id="cd-eb" value="${extra('booking', u, d)}"></label>
-        <label>מינימום לילות<input type="number" min="1" id="cd-min" value="${r.minNights || 1}"></label>` : ''}
+        <label>מינימום לילות<input type="number" min="1" id="cd-min" value="${r.minNights || 1}"></label>
+        <label>מקסימום לילות<input type="number" min="0" id="cd-max" value="${r.maxNights || ''}" placeholder="בלי הגבלה"></label>` : ''}
       </div>
       ${u ? `<div class="checks">
         <label><input type="checkbox" id="cd-cta" ${r.cta ? 'checked' : ''}> אין כניסה ביום הזה (CTA)</label>
@@ -189,7 +206,7 @@ const Prices = (() => {
         if (u) {
           set('extra', 'direct', u, d, +q('#cd-ed').value);
           set('extra', 'booking', u, d, +q('#cd-eb').value);
-          const m = +q('#cd-min').value; set('minNights', '*', u, d, m || 1);
+          const m = +q('#cd-min').value; set('minNights', '*', u, d, m || 1); set('maxNights', '*', u, d, +q('#cd-max').value || 0);
           set('cta', '*', u, d, q('#cd-cta').checked); set('ctd', '*', u, d, q('#cd-ctd').checked); set('closed', '*', u, d, q('#cd-cl').checked);
         }
         render(); return true;
@@ -213,6 +230,7 @@ const Prices = (() => {
         <label>ערך (₪ או %)<input type="number" id="bk-pv"></label>
         <label>אדם נוסף ללילה (₪)<input type="number" id="bk-ex" placeholder="ללא שינוי"></label>
         <label>מינימום לילות<input type="number" min="1" id="bk-min" placeholder="ללא שינוי"></label>
+        <label>מקסימום לילות<input type="number" min="0" id="bk-max" placeholder="ללא שינוי (0 = בלי)"></label>
         <label>סגור למכירה<select id="bk-cl"><option value="">ללא שינוי</option><option value="1">לסגור</option><option value="0">לפתוח</option></select></label>
         <label>כניסה (CTA)<select id="bk-cta"><option value="">ללא שינוי</option><option value="1">לחסום כניסה</option><option value="0">לאפשר כניסה</option></select></label>
         <label>יציאה (CTD)<select id="bk-ctd"><option value="">ללא שינוי</option><option value="1">לחסום יציאה</option><option value="0">לאפשר יציאה</option></select></label>
@@ -231,6 +249,7 @@ const Prices = (() => {
         if (pm === 'pct' && pv !== '') ch.pricePct = +pv;
         if (q('#bk-ex').value !== '') ch.extra = +q('#bk-ex').value;
         if (q('#bk-min').value !== '') ch.minNights = +q('#bk-min').value;
+        if (q('#bk-max').value !== '') ch.maxNights = +q('#bk-max').value;
         for (const [f, id] of [['closed', '#bk-cl'], ['cta', '#bk-cta'], ['ctd', '#bk-ctd']]) if (q(id).value !== '') ch[f] = q(id).value === '1';
         const cells = [];
         for (const d of U.range(from, U.diff(from, to) + 1)) if (wd.has(U.dow(d))) for (const u of units) cells.push({ u, d });
@@ -308,6 +327,7 @@ const Prices = (() => {
         else if (b.dataset.act === 'discard') { V.pending = {}; render(); U.toast('השינויים בוטלו'); }
         else if (b.dataset.act === 'bulk') bulkDialog();
         else if (b.dataset.act === 'periods') periodsDialog();
+        else if (b.dataset.act === 'rules') { V.showRules = !V.showRules; render(); }
         else if (b.dataset.act === 'multi') { V.multi = !V.multi; V.sel.clear(); render(); }
         else if (b.dataset.sb) selAction(b.dataset.sb);
         return;
@@ -332,6 +352,16 @@ const Prices = (() => {
         if (!v) { U.toast('מחיר לא תקין', 'err'); render(); return; }
         set('price', V.plan, u, d, v);
       } else if (e.target.matches('.clc')) set('closed', '*', u, d, e.target.checked);
+      else if (e.target.dataset.rf) {
+        const f = e.target.dataset.rf;
+        if (f === 'cta' || f === 'ctd') set(f, '*', u, d, e.target.checked);
+        else {
+          const v = Math.max(0, Math.round(+e.target.value || 0));
+          const minN = f === 'minNights' ? v : +rule(u, d).minNights || 1, maxN = f === 'maxNights' ? v : +rule(u, d).maxNights || 0;
+          if (maxN && maxN < minN) { U.toast('המקסימום קטן מהמינימום', 'err'); render(); return; }
+          set(f, '*', u, d, f === 'minNights' ? (v || 1) : v);
+        }
+      }
       const id = document.activeElement && document.activeElement.id;
       render();
       if (id && id !== e.target.id) { const n = document.getElementById(id); if (n) n.focus(); }
@@ -347,6 +377,10 @@ const Prices = (() => {
     if (a === 'pct') { const v = +q('#sb-pct').value; if (!v) return U.toast('צריך להקליד אחוז', 'err'); ch.pricePct = v; }
     if (a === 'close') ch.closed = true;
     if (a === 'open') ch.closed = false;
+    if (a === 'cta1' || a === 'cta0') ch.cta = a === 'cta1';
+    if (a === 'ctd1' || a === 'ctd0') ch.ctd = a === 'ctd1';
+    if (a === 'min') { const v = +q('#sb-min').value; if (!(v >= 1)) return U.toast('צריך מספר לילות', 'err'); ch.minNights = v; }
+    if (a === 'max') { if (q('#sb-max').value === '') return U.toast('צריך מספר לילות (0 = בלי הגבלה)', 'err'); ch.maxNights = +q('#sb-max').value; }
     applyTo(cells, ch);
     render();
     U.toast(`עודכנו ${cells.length} תאים. לא לשכוח ״שמירה״`, 'ok');

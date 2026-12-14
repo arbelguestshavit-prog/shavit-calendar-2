@@ -73,10 +73,10 @@ test('a cancel for a booking we never had is ignored', async () => {
 test('saving prices and rules pushes them to Booking.com; a moved Booking.com booking is updated there', async () => {
   const t = await setup();
   const d = D.add(D.todayIL(), 20);
-  await t.call('POST', '/api/sync', { ov: { booking: { [`5|${d}`]: { price: 1999 } }, direct: { [`5|${d}`]: { price: 1500 } } }, rules: { [`5|${d}`]: { minNights: 3, ctd: true } } });
+  await t.call('POST', '/api/sync', { ov: { booking: { [`5|${d}`]: { price: 1999 } }, direct: { [`5|${d}`]: { price: 1500 } } }, rules: { [`5|${d}`]: { minNights: 3, maxNights: 7, ctd: true } } });
   const push = calendarPushes(await t.log()).at(-1).request;
   assert.equal(push.length, 1);
-  assert.deepEqual(push[0], { roomId: 500005, calendar: [{ from: d, to: d, price1: 1999, numAvail: push[0].calendar[0].numAvail, minStay: 3, closedArrival: false, closedDeparture: true }] });
+  assert.deepEqual(push[0], { roomId: 500005, calendar: [{ from: d, to: d, price1: 1999, numAvail: push[0].calendar[0].numAvail, minStay: 3, maxStay: 7, closedArrival: false, closedDeparture: true }] });
   const st = await t.state();
   const bk = st.bookings.find(x => x.source === 'booking' && x.kind === 'stay' && x.unit && x.from > D.todayIL());
   const free = [1, 2, 3, 4].find(u => u !== bk.unit && !Core.make(() => st).conflicts(u, bk.from, bk.to).length);

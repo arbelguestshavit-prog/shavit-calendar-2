@@ -20,7 +20,7 @@
     /* Beds24 API v2 (channel manager -> Booking.com) */
     const beds24 = {
       pushCalendar(changes) {
-        // changes: [{unit, date, price, numAvail, minStay, closedArrival, closedDeparture}]
+        // changes: [{unit, date, price, numAvail, minStay, maxStay, closedArrival, closedDeparture}]
         const byRoom = {};
         for (const c of changes) (byRoom[c.unit] ||= []).push(c);
         const body = Object.entries(byRoom).map(([unit, list]) => ({
@@ -30,6 +30,7 @@
             if (c.price != null) e.price1 = c.price;
             if (c.numAvail != null) e.numAvail = c.numAvail;
             if (c.minStay != null) e.minStay = c.minStay;
+            if (c.maxStay != null) e.maxStay = c.maxStay; // 0 = no maximum
             if (c.closedArrival != null) e.closedArrival = c.closedArrival;
             if (c.closedDeparture != null) e.closedDeparture = c.closedDeparture;
             return e;
