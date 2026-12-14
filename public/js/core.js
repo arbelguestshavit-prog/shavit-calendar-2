@@ -290,7 +290,7 @@
   function messages(b, t, payUrl, hasBreakfast) {
     const name = ((b.guest && b.guest.name) || '').split(' ')[0] || '';
     return [
-      { k: 'confirm', title: 'אישור הזמנה', text: `שלום ${name}, ההזמנה שלכם בצימרים שביט אושרה: ${dm(b.from)}–${dm(b.to)}, ${b.unit ? 'יחידה ' + b.unit : ''}. סה״כ ${money(t.total)}.` },
+      { k: 'confirm', title: 'אישור הזמנה', text: `שלום ${name}, ההזמנה שלכם בצימרים שביט אושרה: ${dm(b.from)}–${dm(b.to)}, ${b.unit ? 'יחידה ' + b.unit : ''}. סה״כ ${money(t.total)}.${b.custNotes && String(b.custNotes).trim() ? `\nהערות: ${String(b.custNotes).trim()}` : ''}` },
       { k: 'deposit', title: 'תזכורת מקדמה', text: `היי ${name}, כדי לשריין את ההזמנה נשאר לשלם מקדמה של ${money(t.depositDue)}. לתשלום: ${payUrl}` },
       { k: 'arrival', title: 'הוראות הגעה', text: `${name}, מחכים לכם ב-${dayLabel(b.from)}! כניסה מ-${b.checkinTime || '15:00'}. מושב ארבל, ניווט: ״צימרים שביט״. יתרה לתשלום: ${money(t.balance)}.` },
       { k: 'checkin', title: 'בוקר ההגעה', text: `בוקר טוב ${name}! היחידה תהיה מוכנה מ-${b.checkinTime || '15:00'}. ${hasBreakfast ? 'ארוחת הבוקר מוגשת 08:30–10:30.' : 'אפשר להזמין ארוחת בוקר כאן בוואטסאפ.'}` },
