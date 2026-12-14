@@ -13,7 +13,8 @@ const Board = (() => {
       const s = Math.max(U.diff(first, b.from), 0), e = Math.min(U.diff(first, b.to), n);
       if (e <= s) return '';
       const cutS = b.from < first, cutE = U.diff(first, b.to) > n;
-      return `<div class="bar k-${b.kind} s-${b.source}${b.status === 'pending' ? ' pend' : ''}${cutS ? ' cs' : ''}${cutE ? ' ce' : ''}" data-bk="${b.id}" style="grid-column:${s + 2}/${e + 2}" tabindex="0" role="button" title="${U.esc(b.guest.name)} · ${U.dm(b.from)}–${U.dm(b.to)}" aria-label="${b.kind === 'block' ? 'חסימה' : 'הזמנה'} ${U.esc(b.guest.name)} ${U.dm(b.from)} עד ${U.dm(b.to)}">${icon(b)}<span>${label(b)}</span></div>`;
+      const gst = b.guestId && Store.guest(b.guestId);
+      return `<div class="bar k-${b.kind} s-${b.source}${gst && gst.blacklist ? ' bl' : ''}${b.status === 'pending' ? ' pend' : ''}${cutS ? ' cs' : ''}${cutE ? ' ce' : ''}" data-bk="${b.id}" style="grid-column:${s + 2}/${e + 2}" tabindex="0" role="button" title="${U.esc(b.guest.name)} · ${U.dm(b.from)}–${U.dm(b.to)}${gst && gst.blacklist ? ' · ברשימה השחורה' : ''}" aria-label="${b.kind === 'block' ? 'חסימה' : 'הזמנה'} ${U.esc(b.guest.name)} ${U.dm(b.from)} עד ${U.dm(b.to)}">${icon(b)}${gst && gst.blacklist ? '<i class="blm" aria-hidden="true">!</i>' : ''}${gst && gst.vip ? '<i class="vipm" aria-hidden="true">★</i>' : ''}<span>${label(b)}</span></div>`;
     }).join('');
   }
 

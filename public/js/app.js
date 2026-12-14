@@ -33,7 +33,7 @@ const App = (() => {
     const h = (location.hash || '#board').slice(1);
     const [name, ...rest] = h.split('-');
     const id = rest.join('-');
-    const key = ['prices', 'board', 'booking', 'mocks'].includes(name) ? name : 'board';
+    const key = ['prices', 'board', 'booking', 'mocks', 'guests', 'reports'].includes(name) ? name : name === 'guest' ? 'guests' : 'board';
     document.querySelectorAll('main > section').forEach(s => { s.hidden = s.id !== 'v-' + key; });
     document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + key || (key === 'booking' && a.getAttribute('href') === '#booking-new' && id === 'new')));
     const el = document.getElementById('v-' + key);
@@ -41,6 +41,8 @@ const App = (() => {
     if (key === 'board') { if (!views.board) { Board.mount(el); views.board = 1; } else Board.render(); }
     if (key === 'booking') { if (!views.booking) { Booking.mount(el); views.booking = 1; } Booking.open(id || 'new', preset); preset = null; }
     if (key === 'mocks') mocksView(el);
+    if (key === 'guests') { if (!views.guests) { Guests.mount(el); views.guests = 1; } name === 'guest' ? Guests.card(el, id) : Guests.list(el); }
+    if (key === 'reports') { if (!views.reports) { Reports.mount(el); views.reports = 1; } Reports.render(el); }
     document.getElementById('mockcount').textContent = Store.state.apiLog.length || '';
     window.scrollTo(0, 0);
   }
@@ -50,6 +52,8 @@ const App = (() => {
 
   {
     window.addEventListener('hashchange', route);
+    // Label table cells with their column name, for the stacked phone layout.
+    new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document.body, { childList: true, subtree: true });
     document.addEventListener('click', e => { const i = e.target.closest('.range input'); if (i && i.showPicker) try { i.showPicker(); } catch (err) { /* native picker opens anyway on touch */ } });
     document.getElementById('v-mocks').addEventListener('click', e => {
       const a = e.target.closest('[data-act]'); if (!a) return;

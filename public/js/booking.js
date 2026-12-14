@@ -65,7 +65,8 @@ const Booking = (() => {
               ${inp('guest.name', isBlock ? 'סיבה' : 'שם', 'text', 'autocomplete="off"')}
               ${isBlock ? '' : `${inp('guest.phone', 'טלפון (וואטסאפ)', 'tel', 'dir="ltr"')}${inp('guest.email', 'אימייל', 'email', 'dir="ltr"')}${inp('guest.idNo', 'ת״ז (לחשבונית)', 'text', 'inputmode="numeric"')}`}
             </div>
-            <label class="full">הערות<textarea data-k="notes" rows="2">${U.esc(b.notes)}</textarea></label>
+            <div id="guest-hint"></div>
+            <label class="full">הערות להזמנה<textarea data-k="notes" rows="2">${U.esc(b.notes)}</textarea></label>
           </section>
 
           ${isBlock ? '' : `
@@ -122,8 +123,30 @@ const Booking = (() => {
     return out;
   }
 
+  function matchGuest() {
+    if (F.kind === 'block') return null;
+    return (F.guestId && Store.guest(F.guestId)) || Store.findGuest(F.guest.phone);
+  }
+  function guestHint() {
+    const box = root.querySelector('#guest-hint'); if (!box) return;
+    const g = matchGuest();
+    if (!g) {
+      const same = F.guest.name.trim().length > 2 && Store.state.guests.find(x => x.name === F.guest.name.trim());
+      box.innerHTML = same ? `<p class="msg warn">יש כבר כרטיס אורח בשם הזה עם טלפון ${U.esc(same.phone)}. <a href="#guest-${same.id}">לכרטיס</a>${same.blacklist ? ' · <b>ברשימה השחורה</b>' : ''}</p>` : '';
+      return;
+    }
+    const s = Guests.stats(g);
+    const prev = s.bs.filter(x => x.id !== F.id && x.status !== 'cancelled' && x.kind === 'stay' && x.from < U.today());
+    box.innerHTML = `${g.blacklist ? `<p class="msg err big">האורח ברשימה השחורה${g.blReason ? ': ' + U.esc(g.blReason) : ''}</p>` : ''}
+      <div class="ghint ${g.blacklist ? 'bl' : ''}"><b>${prev.length ? `אורח חוזר: ${prev.length === 1 ? 'שהייה קודמת אחת' : prev.length + ' שהיות קודמות'}` : 'יש כרטיס אורח'}${g.vip ? ' · VIP' : ''}</b>
+      ${prev[0] ? `<span>ביקור אחרון ${U.dmy(prev[0].from)}${prev[0].unit ? ', יחידה ' + prev[0].unit : ''}</span>` : ''}
+      ${g.notes ? `<span>הערות: ${U.esc(g.notes)}</span>` : ''}
+      <a href="#guest-${g.id}">לכרטיס האורח</a></div>`;
+  }
+
   function summary() {
     const b = F, t = Store.totals(b), ns = Store.nights(b);
+    guestHint();
     root.querySelector('#bk-warn').innerHTML = warnings().map(([k, m]) => `<p class="msg ${k}">${U.esc(m)}</p>`).join('');
     for (const o of root.querySelectorAll('output[data-sum]')) o.textContent = U.money(t.addons[o.dataset.sum] || 0);
     const isBlock = b.kind === 'block';
@@ -367,7 +390,15 @@ const Booking = (() => {
     const errs = warnings().filter(w => w[0] === 'err');
     if (errs.length && b.status !== 'cancelled') { U.toast(errs[0][1], 'err'); return; }
     if (b.kind !== 'block' && !b.guest.name.trim()) { U.toast('צריך שם אורח', 'err'); root.querySelector('[data-k="guest.name"]').focus(); return; }
+    const gm = matchGuest();
+    if (gm && gm.blacklist && b.isNew && !b._blOk) {
+      App.dialog('האורח ברשימה השחורה', `<p class="msg err big">${U.esc(gm.name)} ברשימה השחורה${gm.blReason ? ': ' + U.esc(gm.blReason) : ''}</p><p>ליצור את ההזמנה בכל זאת?</p>`,
+        [{ label: 'כן, ליצור בכל זאת', cls: 'danger', fn: () => { b._blOk = true; save(); return true; } }]);
+      return;
+    }
+    delete b._blOk;
     const isNew = b.isNew; delete b.isNew;
+    Store.linkGuest(b);
     if (b.kind !== 'stay') b.unit = b.kind === 'meal' ? null : b.unit;
     log(isNew ? 'ההזמנה נוצרה' : 'ההזמנה עודכנה');
     Store.upsert(b);

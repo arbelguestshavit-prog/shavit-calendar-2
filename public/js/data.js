@@ -3,6 +3,7 @@
    function names below are the contract the screens rely on. */
 const Store = (() => {
   const KEY = 'shavit-demo-v1';
+  const phoneKey = p => { const d = String(p || '').replace(/\D/g, ''); return d.length < 7 ? '' : d.replace(/^0/, '972'); };
 
   const UNITS = [
     { id: 1, name: 'יחידה 1', type: 'חדר שינה + סלון', base: 2, max: 6 },
@@ -84,20 +85,41 @@ const Store = (() => {
       B({ unit: null, from: d(2), to: d(4), source: 'bot', guest: g('משפחת לוי', '054-6665544'), children: 2, notes: 'מחכה ליחידה פנויה' }),
       B({ unit: null, kind: 'meal', from: d(1), to: d(2), source: 'phone', guest: g('ארוחת בוקר', '050-7771122'), adults: 4, children: 0, addons: { breakfast: { on: true, adults: 4, children: 0, days: 1 }, dinner: { on: false, adults: 0, children: 0, days: 1 } } }),
     ];
-    // A few more weeks of sample bookings so the 31-day view is not empty.
-    const names = ['משפחת מזרחי', 'Sarah Klein', 'עידו ושירן', 'משפחת חדד', 'Tom Becker', 'גל ורוני', 'משפחת ביטון', 'ליאת מ.', 'John Smith', 'משפחת אוחיון', 'עומר ונטע', 'Anna Weiss'];
+    // More sample bookings: ~6 months back (for reports and guest history) and ~6 weeks ahead.
+    const SUR = ['מזרחי', 'חדד', 'ביטון', 'אוחיון', 'פרידמן', 'שפירא', 'דהן', 'גבאי', 'קליין', 'אזולאי', 'נחום', 'רוזן', 'סויסה', 'בן דוד', 'אלמוג', 'וקנין', 'גולן', 'שלום', 'טל', 'יוסף'];
+    const FIRST = ['אבי', 'שירן', 'דור', 'מאיה', 'יוסי', 'רותם', 'עמית', 'הילה', 'אלון', 'נטע', 'משה', 'קרן', 'איתי', 'שני', 'ניר', 'ליאור', 'אורית', 'גיא', 'ענבל', 'רועי'];
+    const INTL = ['Sarah Klein', 'Tom Becker', 'John Smith', 'Anna Weiss', 'Lukas Meyer', 'Emma Brown', 'Pierre Martin', 'Olga Ivanova', 'David Levy', 'Mia Fischer'];
+    let seq = 0;
+    const freshGuest = () => {
+      const k = seq++;
+      if (k % 6 === 5) return [INTL[k % INTL.length] + (k > 60 ? ' ' + String.fromCharCode(65 + k % 26) + '.' : ''), `+44 7700 9${String(10000 + k * 37).slice(-5)}`];
+      const name = k % 3 ? `${FIRST[(k * 7) % FIRST.length]} ${SUR[(k * 3 + Math.floor(k / 20)) % SUR.length]}` : 'משפחת ' + SUR[(k * 11) % SUR.length] + (k > 60 ? ' ' + FIRST[k % FIRST.length].charAt(0) + '.' : '');
+      return [name, `05${k % 5}-${String(3000000 + k * 104729).slice(-7)}`];
+    };
+    // returning guests who also appear in the current week
+    const regulars = [['משפחת כהן', '050-1234567'], ['משפחת אברהם', '050-9988776'], ['אורי ומיכל', '058-4445566'], ['רונית ש.', '054-2223344']];
     let r = 7;
     const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
-    let k = 0;
     for (const u of UNITS) {
-      let day = 8 + Math.floor(rnd() * 3);
-      while (day < 45) {
-        const len = 1 + Math.floor(rnd() * 3);
-        const src = ['booking', 'bot', 'phone'][Math.floor(rnd() * 3)];
-        bookings.push(B({ unit: u.id, from: d(day), to: d(day + len), source: src, guest: g(names[k++ % names.length], '050-0000000'), children: u.max > 2 ? Math.floor(rnd() * 3) : 0, extRef: src === 'booking' ? 'BDC-44' + (20000 + k) : null }));
-        day += len + 1 + Math.floor(rnd() * 4);
+      for (const [startDay, endDay] of [[-215, -2], [8, 45]]) {
+        let day = startDay + Math.floor(rnd() * 4);
+        while (day < endDay) {
+          const len = 1 + Math.floor(rnd() * 3);
+          if (startDay < 0 && day + len > -1) break;
+          const src = ['booking', 'bot', 'phone', 'booking'][Math.floor(rnd() * 4)];
+          const [name, phone] = rnd() < 0.035 ? regulars[Math.floor(rnd() * regulars.length)] : freshGuest();
+          const past = day < 0;
+          bookings.push(B({ unit: u.id, from: d(day), to: d(day + len), source: src, guest: g(name, phone), children: u.max > 2 ? Math.floor(rnd() * 3) : 0,
+            extRef: src === 'booking' ? 'BDC-44' + (20000 + bookings.length) : null, _paidFull: past,
+            addons: rnd() < 0.35 ? { breakfast: { on: true, adults: 2, children: 0, days: len } } : {} }));
+          // busier on weekends, quieter mid-week in the past
+          day += len + (past ? Math.floor(rnd() * 5) : 1 + Math.floor(rnd() * 4));
+        }
       }
     }
+    // A cancelled past booking and a guest who is on the blacklist.
+    bookings.push(B({ unit: 2, from: d(-40), to: d(-38), source: 'phone', status: 'cancelled', guest: g('רועי ב.', '050-6660666'), notes: 'ביטל יום לפני, לא שילם' }));
+    bookings.push(B({ unit: 7, from: d(-75), to: d(-74), source: 'bot', guest: g('רועי ב.', '050-6660666'), _paidFull: true, notes: 'רעש עד מאוחר, תלונות של שכנים' }));
     const notes = { [d(0)]: 'להזמין גז לפני שבת', [d(1)]: 'אורחי יחידה 3 מגיעים מאוחר', [d(2)]: 'טכנאי מזגן ביחידה 4 בבוקר', [d(4)]: 'לקנות פירות לסלסלות', [d(5)]: 'לבדוק את הג׳קוזי ביחידה 7' };
     const periods = [
       makePeriod('p1', 'מחירון בסיס 2026–2027', '2026-01-01', '2027-12-31', 1, 150),
@@ -111,21 +133,33 @@ const Store = (() => {
     rules[`1|${d(6)}`] = { ctd: true };
     rules[`5|${d(10)}`] = { closed: true };
     for (const b of bookings) b.addons = toLines(b.addons);
-    return { v: 2, addonCatalog: U.clone(DEFAULT_ADDONS), bookings, notes, periods, rules, ov, wholeClosed: {}, settings: { payProvider: 'zcredit', depositPct: 30 }, apiLog: [] };
+    // Guest cards, one per phone number.
+    const guests = [];
+    for (const b of bookings) {
+      if (b.kind !== 'stay' && b.kind !== 'meal') continue;
+      const key = phoneKey(b.guest.phone);
+      let gst = key && guests.find(x => phoneKey(x.phone) === key);
+      if (!gst) { gst = { id: U.uid('g'), name: b.guest.name, phone: b.guest.phone, email: '', idNo: '', notes: '', blacklist: false, blReason: '', vip: false }; guests.push(gst); }
+      b.guestId = gst.id;
+    }
+    const roi = guests.find(x => x.name === 'רועי ב.');
+    if (roi) Object.assign(roi, { blacklist: true, blReason: 'ביטול ברגע האחרון בלי תשלום, ורעש עד מאוחר בביקור הקודם', notes: 'לא לקבל בלי מקדמה מלאה' });
+    const cohen = guests.find(x => x.name === 'משפחת כהן');
+    if (cohen) Object.assign(cohen, { vip: true, notes: 'אוהבים את יחידה 1. ילד עם אלרגיה לבוטנים.' });
+    return { v: 3, guests, addonCatalog: U.clone(DEFAULT_ADDONS), bookings, notes, periods, rules, ov, wholeClosed: {}, settings: { payProvider: 'zcredit', depositPct: 30 }, apiLog: [] };
   }
 
   let S;
   function load() {
-    try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S.v === 1) migrate(); if (S.v === 2) return; } } catch (e) { /* storage off */ }
-    S = seed();
+    try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S.v === 3) return; } } catch (e) { /* storage off */ }
+    S = seed(); finishSeed(); // older demo data is replaced, it was all sample data anyway
   }
-  function migrate() {
-    for (const b of S.bookings) b.addons = toLines(b.addons);
-    S.addonCatalog = U.clone(DEFAULT_ADDONS); S.v = 2;
+  // Past sample bookings are marked fully paid (needs prices, so runs after S exists).
+  function finishSeed() {
+    for (const b of S.bookings) if (b._paidFull) { delete b._paidFull; const t = totals(b); b.payments = [{ amount: t.total, at: U.dmy(b.from), method: b.source === 'booking' ? 'בוקינג' : 'אשראי', ref: '' }]; }
   }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage off */ } }
-  function reset() { S = seed(); save(); }
-  load();
+  function reset() { S = seed(); finishSeed(); save(); }
 
   /* ---------- prices & rules ---------- */
   const dayType = date => { const w = U.dow(date); return w === 4 ? 1 : w === 5 ? 2 : 0; };
@@ -207,6 +241,20 @@ const Store = (() => {
   const catalog = () => S.addonCatalog;
   const hasAddon = (b, id) => b.addons.some(x => x.addonId === id);
 
+  /* ---------- guests ---------- */
+  const guest = id => S.guests.find(x => x.id === id);
+  const findGuest = phone => { const k = phoneKey(phone); return k ? S.guests.find(x => phoneKey(x.phone) === k) : null; };
+  const guestBookings = id => S.bookings.filter(b => b.guestId === id).sort((a, b) => b.from.localeCompare(a.from));
+  // Link a booking to a guest card (by phone), creating the card if needed.
+  function linkGuest(b) {
+    if (b.kind === 'block') return null;
+    let gst = (b.guestId && guest(b.guestId)) || findGuest(b.guest.phone);
+    if (!gst) { gst = { id: U.uid('g'), name: b.guest.name, phone: b.guest.phone, email: b.guest.email, idNo: b.guest.idNo, notes: '', blacklist: false, blReason: '', vip: false }; S.guests.push(gst); }
+    else { for (const k of ['email', 'idNo', 'phone']) if (b.guest[k] && !gst[k]) gst[k] = b.guest[k]; }
+    b.guestId = gst.id;
+    return gst;
+  }
+
   function upsert(b) {
     const i = S.bookings.findIndex(x => x.id === b.id);
     if (i >= 0) S.bookings[i] = b; else S.bookings.push(b);
@@ -227,8 +275,10 @@ const Store = (() => {
     }, o);
   }
 
+  load();
+
   return {
-    UNITS, WHOLE, SOURCES, addonLine, lineTotal, catalog, hasAddon, get state() { return S; }, save, reset,
+    UNITS, WHOLE, SOURCES, addonLine, lineTotal, catalog, hasAddon, guest, findGuest, guestBookings, linkGuest, phoneKey, get state() { return S; }, save, reset,
     price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats,
     nights, totals, plan, upsert, get, remove, blank, active, covers,
   };
