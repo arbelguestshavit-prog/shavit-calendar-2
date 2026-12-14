@@ -1,5 +1,5 @@
 # Cloudflare Pages project: static screens in public/, server in functions/ (+ server/),
-# database D1 (SQLite). Nothing is deployed until the manager approves it.
+# database D1 (SQLite). Deployed via Cloudflare Pages (GitHub connection), sample data only.
 name = "shavit-calendar"
 pages_build_output_dir = "public"
 compatibility_date = "2026-12-01"
@@ -7,8 +7,8 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "shavit"
-# Local runs need no real id. Before a real deploy: `wrangler d1 create shavit` and paste the id here.
-database_id = "00000000-0000-0000-0000-000000000000"
+# Real D1 database "shavit" (created 2026-12-14, Eastern Europe). Tables were created from migrations 0001+0002.
+database_id = "bc94b699-7c20-4597-aaee-d64e22b047bd"
 migrations_dir = "migrations"
 
 [vars]
