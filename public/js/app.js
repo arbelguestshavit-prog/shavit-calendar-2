@@ -19,10 +19,66 @@ const App = (() => {
     return dl;
   }
 
-  function mocksView(el) {
+  /* ---- operations that the server normally does (channel import, reminders), also runnable in the browser preview ---- */
+  const Ops = {
+    async channel(kind) {
+      if (Store.remote) return Store.api('POST', '/api/channel/simulate', { kind });
+      const S = Store.state, Core = ShavitCore;
+      const sample = ShavitProviders.sampleChannelBooking(S, kind, U.today());
+      S.apiLog.unshift({ at: U.now(), service: 'Beds24', method: 'WEBHOOK', url: 'https://shavit.example/api/channel/beds24/webhook (סימולציה)', request: sample, response: { ok: true } });
+      const before = S.bookings.find(x => sample.apiReference && x.extRef === 'BDC-' + sample.apiReference);
+      const oldNights = before && before.unit ? U.range(before.from, U.diff(before.from, before.to)).map(d => [before.unit, d]) : [];
+      const r = Core.channelImport(S, Core.beds24.toBooking(sample, S.settings), { newId: U.uid, nowIso: new Date().toISOString(), nowText: U.now(), depositPct: 0 });
+      Store.save();
+      const b = r.booking;
+      if (b) {
+        const nn = [...oldNights, ...(b.unit ? U.range(b.from, U.diff(b.from, b.to)).map(d => [b.unit, d]) : [])].filter(([, d]) => d >= U.today());
+        if (nn.length) await Mock.beds24.pushCalendar(nn.map(([u, d]) => Store.channelDay(+u, d)));
+      }
+      return { action: r.action, bookingId: b && b.id, overbooked: r.overbooked, reason: r.reason };
+    },
+    async fullSync() {
+      if (Store.remote) return Store.api('POST', '/api/channel/full-sync', { days: 365 });
+      const days = U.range(U.today(), 30);
+      await Mock.beds24.pushCalendar(days.flatMap(d => Store.UNITS.map(u => Store.channelDay(u.id, d))));
+      return { days: days.length * Store.UNITS.length, preview: true };
+    },
+    async reminders(send) {
+      if (Store.remote) return send ? Store.api('POST', '/api/reminders/run', {}) : Store.api('GET', '/api/reminders');
+      const today = U.today(), hour = new Date().getHours(), due = [];
+      for (const b of Store.state.bookings) {
+        const t = Store.totals(b);
+        for (const k of ShavitCore.dueReminders(b, t, today, hour)) {
+          const m = ShavitCore.messages(b, t, Store.payUrl(b), Store.hasAddon(b, 'breakfast')).find(x => x.k === k);
+          due.push({ b, bookingId: b.id, guest: b.guest.name, k, title: m.title, text: m.text });
+        }
+      }
+      if (!send) return { today, hour, due };
+      for (const d of due) { await Mock.whatsapp.send(d.b.guest.phone, d.text, d.k); d.b.sent = Object.assign({}, d.b.sent, { [d.k]: new Date().toISOString() }); d.b.log.push({ at: U.now(), text: `נשלחה אוטומטית הודעת ״${d.title}״ בוואטסאפ (מדומה)` }); }
+      Store.save();
+      return { sent: due.length };
+    },
+  };
+
+  async function mocksView(el) {
+    if (Store.remote) { try { await Store.pull(); } catch (e) { /* show what we have */ } }
     const L = Store.state.apiLog;
+    const parked = Store.state.bookings.filter(b => b.overbooked && !b.unit && b.status !== 'cancelled');
     el.innerHTML = `<div class="ph"><h1>חיבורים מדומים</h1>
-      <p>כל קריאה ל-Beds24, Z-Credit, iCount ו-shavit-bot נרשמת כאן עם הבקשה והתשובה לדוגמה. שום קריאה לא יוצאת החוצה.</p></div>
+      <p>כל קריאה ל-Beds24, Z-Credit, iCount ו-shavit-bot נרשמת כאן עם הבקשה והתשובה לדוגמה. שום קריאה לא יוצאת החוצה.</p>
+      <p class="muted">${Store.remote ? 'מחובר לשרת: הנתונים נשמרים במסד הנתונים (D1).' : 'תצוגה בלי שרת: הנתונים נשמרים בדפדפן הזה בלבד.'}</p></div>
+      <div class="opsgrid">
+        <section class="ops"><h2>בוקינג (דרך Beds24)</h2>
+          <p class="muted">כל שמירה של מחיר, כלל או הזמנה מעדכנת את בוקינג אוטומטית. כאן אפשר לנסות הזמנה שנכנסת מבוקינג.</p>
+          <div class="btns"><button data-ch="new">סימולציה: הזמנה חדשה מבוקינג</button><button data-ch="modify">סימולציה: שינוי הזמנה</button><button data-ch="cancel">סימולציה: ביטול הזמנה</button><button data-ch="overbook">סימולציה: הזמנה על יחידה תפוסה</button><button class="ghost" data-act="fullsync">סנכרון מלא של מחירים וזמינות</button></div>
+          ${parked.length ? `<p class="msg err">${parked.length} הזמנות מבוקינג נכנסו על יחידה תפוסה ומחכות בחניה: ${parked.map(b => `<a href="#booking-${b.id}">${U.esc(b.guest.name)} ${U.dm(b.from)}</a>`).join(', ')}</p>` : ''}
+          <div id="ch-out"></div></section>
+        <section class="ops"><h2>תזכורות וואטסאפ אוטומטיות</h2>
+          <p class="muted">בשרת זה רץ כל שעה. כאן רואים מה אמור לצאת עכשיו ואפשר לשלוח.</p>
+          <div class="btns"><button data-act="remcheck">מה אמור לצאת עכשיו?</button><button class="ghost" data-act="remrun">שליחת התזכורות עכשיו</button></div>
+          <div id="rem-out"></div></section>
+      </div>
+      <h2 class="sub">יומן קריאות</h2>
       <div class="toolbar"><button class="ghost" data-act="clear">ניקוי היומן</button><button class="danger" data-act="reset">איפוס כל נתוני הדוגמה</button></div>
       ${L.length ? `<ul class="apilog">${L.map(c => `<li><details><summary><span class="svc">${U.esc(c.service)}</span><b dir="ltr">${U.esc(c.method)} ${U.esc(c.url.replace(/^https:\/\//, ''))}</b><small>${U.esc(c.at)}</small></summary>
         <div class="io"><div><h3>בקשה</h3><pre dir="ltr">${U.esc(JSON.stringify(c.request, null, 2))}</pre></div><div><h3>תשובה מדומה</h3><pre dir="ltr">${U.esc(JSON.stringify(c.response, null, 2))}</pre></div></div></details></li>`).join('')}</ul>`
@@ -30,40 +86,108 @@ const App = (() => {
   }
 
   function route() {
+    // Fresh data that arrives a moment later re-draws the screen in place: no jump to the top,
+    // and an open booking form is left alone (it would lose what was typed or preset).
+    if (Store.remote && !route.busy) { route.busy = true; Store.pull().then(ch => { route.busy = false; if (ch) refresh(); }).catch(() => { route.busy = false; }); }
+    render(true);
+  }
+  function render(nav) {
     const h = (location.hash || '#board').slice(1);
     const [name, ...rest] = h.split('-');
     const id = rest.join('-');
-    const key = ['prices', 'board', 'booking', 'mocks', 'guests', 'reports'].includes(name) ? name : name === 'guest' ? 'guests' : 'board';
+    const key = ['prices', 'board', 'booking', 'pay', 'mocks', 'guests', 'reports', 'wubook'].includes(name) ? name : name === 'guest' ? 'guests' : name === 'demopay' || name === 'demodoc' ? 'demo' : 'board';
     document.querySelectorAll('main > section').forEach(s => { s.hidden = s.id !== 'v-' + key; });
     document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + key || (key === 'booking' && a.getAttribute('href') === '#booking-new' && id === 'new')));
     const el = document.getElementById('v-' + key);
     if (key === 'prices') { if (!views.prices) { Prices.mount(el); views.prices = 1; } else Prices.render(); }
     if (key === 'board') { if (!views.board) { Board.mount(el); views.board = 1; } else Board.render(); }
     if (key === 'booking') { if (!views.booking) { Booking.mount(el); views.booking = 1; } Booking.open(id || 'new', preset); preset = null; }
+    if (key === 'pay') { if (!views.pay) { Pay.mount(el); views.pay = 1; } Pay.open(id); }
+    if (key === 'demo') { if (name === 'demopay') IcountUI.payPage(el, id); else IcountUI.docPage(el, id); }
+    if (key === 'wubook') { if (!views.wubook) { WubookUI.mount(el); views.wubook = 1; } WubookUI.render(); }
     if (key === 'mocks') mocksView(el);
     if (key === 'guests') { if (!views.guests) { Guests.mount(el); views.guests = 1; } name === 'guest' ? Guests.card(el, id) : Guests.list(el); }
     if (key === 'reports') { if (!views.reports) { Reports.mount(el); views.reports = 1; } Reports.render(el); }
     document.getElementById('mockcount').textContent = Store.state.apiLog.length || '';
-    window.scrollTo(0, 0);
+    if (nav) window.scrollTo(0, 0);
   }
 
   function go(h) { if (location.hash === '#' + h) route(); else location.hash = h; }
+  // Re-draw the current screen with fresh data (the booking page keeps its unsaved form).
+  function refresh() {
+    if (/^#(booking|pay|demopay)-/.test(location.hash)) return;
+    // Keep the place: the window and any scrolled table (prices grid, board).
+    const keep = [...document.querySelectorAll('main *')].filter(e => e.scrollLeft || e.scrollTop).map(e => [e.id || e.className, e.scrollLeft, e.scrollTop]);
+    const y = window.scrollY, x = window.scrollX;
+    render(false);
+    for (const [key, l, t] of keep) { const e = key && [...document.querySelectorAll('main *')].find(n => (n.id || n.className) === key); if (e) { e.scrollLeft = l; e.scrollTop = t; } }
+    window.scrollTo(x, y);
+  }
+  // Leaving a screen with unsaved work asks first.
+  let lastHash = location.hash, skipGuard = false;
+  function unsaved() {
+    if (/^#booking-/.test(lastHash) && Booking.dirty) return 'יש בהזמנה שינויים שלא נשמרו.';
+    if (/^#prices/.test(lastHash) && Prices.pendingCount) return `יש ${Prices.pendingCount} שינויי מחיר שלא נשמרו.`;
+    return '';
+  }
+  function onHash() {
+    const to = location.hash;
+    if (skipGuard) { skipGuard = false; lastHash = to; if (onHash.silent) { onHash.silent = false; return; } route(); return; }
+    const msg = to !== lastHash && unsaved();
+    if (msg) {
+      // Go back to where we were, without re-drawing, and ask.
+      skipGuard = true; onHash.silent = true; location.hash = lastHash;
+      dialog('לצאת בלי לשמור?', `<p>${msg} אם תצאו עכשיו, הם יימחקו.</p>`, [{ label: 'יציאה בלי לשמור', cls: 'danger', fn: () => { Booking.discard(); if (Prices.discard) Prices.discard(); skipGuard = true; location.hash = to; return true; } }]);
+      return;
+    }
+    lastHash = to; route();
+  }
   function newBooking(o) { preset = o; go('booking-new'); if (location.hash === '#booking-new') { /* handled by route */ } }
 
   {
-    window.addEventListener('hashchange', route);
+    window.addEventListener('hashchange', onHash);
+    window.addEventListener('beforeunload', e => { lastHash = location.hash; if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
     // Label table cells with their column name, for the stacked phone layout.
     new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document.body, { childList: true, subtree: true });
     document.addEventListener('click', e => { const i = e.target.closest('.range input'); if (i && i.showPicker) try { i.showPicker(); } catch (err) { /* native picker opens anyway on touch */ } });
-    document.getElementById('v-mocks').addEventListener('click', e => {
+    document.getElementById('v-mocks').addEventListener('click', async e => {
+      const ch = e.target.closest('[data-ch]');
+      if (ch) {
+        ch.disabled = true;
+        try {
+          const r = await Ops.channel(ch.dataset.ch);
+          const words = { created: 'נכנסה הזמנה חדשה', updated: 'ההזמנה עודכנה', cancelled: 'ההזמנה בוטלה והיחידה התפנתה', unchanged: 'לא היה שינוי', ignored: 'התעלמנו' };
+          U.toast(`${words[r.action] || r.action}${r.overbooked ? ', אבל היחידה תפוסה: ההזמנה בחניה' : ''} (מדומה)`, r.overbooked ? 'err' : 'ok');
+          await mocksView(document.getElementById('v-mocks'));
+          if (r.bookingId) document.getElementById('ch-out').innerHTML = `<p><a href="#booking-${r.bookingId}">לפתיחת ההזמנה</a> · <a href="#board">ללוח התפוסה</a></p>`;
+        } catch (err) { U.toast(err.message, 'err'); ch.disabled = false; }
+        return;
+      }
       const a = e.target.closest('[data-act]'); if (!a) return;
-      if (a.dataset.act === 'clear') { Store.state.apiLog = []; Store.save(); route(); }
-      if (a.dataset.act === 'reset') dialog('איפוס נתוני הדוגמה', '<p>כל ההזמנות, המחירים וההערות יחזרו לנתוני הדוגמה ההתחלתיים.</p>', [{ label: 'איפוס', cls: 'danger', fn: () => { Store.reset(); location.hash = 'board'; location.reload(); return true; } }]);
+      if (a.dataset.act === 'fullsync') { const r = await Ops.fullSync(); U.toast(`נשלחו ${r.days} ימים×יחידות ל-Beds24 (מדומה)`, 'ok'); mocksView(document.getElementById('v-mocks')); return; }
+      if (a.dataset.act === 'remcheck' || a.dataset.act === 'remrun') {
+        const box = document.getElementById('rem-out');
+        try {
+          if (a.dataset.act === 'remrun') { const r = await Ops.reminders(true); U.toast(r.sent ? `נשלחו ${r.sent} תזכורות (מדומה)` : 'אין תזכורות לשליחה עכשיו', 'ok'); }
+          const r = await Ops.reminders(false);
+          box.innerHTML = r.due.length ? `<ul class="rems">${r.due.map(d => `<li><b>${U.esc(d.title)}</b> · <a href="#booking-${d.bookingId}">${U.esc(d.guest)}</a><p class="wa">${U.esc(d.text)}</p></li>`).join('')}</ul>` : '<p class="muted">אין כרגע תזכורות שמחכות לשליחה.</p>';
+        } catch (err) { U.toast(err.message, 'err'); }
+        return;
+      }
+      if (a.dataset.act === 'clear') dialog('ניקוי היומן', '<p>למחוק את כל רשימת הקריאות המדומות? זה לא משנה הזמנות, מחירים או מסמכים.</p>', [{ label: 'ניקוי היומן', cls: 'danger', fn: () => { Store.state.apiLog = []; Store.save(); route(); return true; } }]);
+      if (a.dataset.act === 'reset') dialog('איפוס נתוני הדוגמה', '<p>כל ההזמנות, המחירים וההערות יחזרו לנתוני הדוגמה ההתחלתיים.</p>', [{ label: 'איפוס', cls: 'danger', fn: async () => { try { await Store.reset(); } catch (err) { U.toast(err.message, 'err'); return false; } location.hash = 'board'; location.reload(); return true; } }]);
     });
     // Keep the mock-call counter fresh.
     setInterval(() => { const n = document.getElementById('mockcount'); if (n) n.textContent = Store.state.apiLog.length || ''; }, 1500);
     route();
+    // If our server answers, switch to server mode (D1) and redraw with its data.
+    Store.connect().then(on => {
+      const m = document.getElementById('mode');
+      if (on) { m.textContent = 'מחובר לשרת: הנתונים נשמרים במסד הנתונים'; m.classList.add('on'); if (/^#booking-new/.test(location.hash)) { /* keep the open new-booking form */ } else render(false); }
+      // Pick up bookings that came from Booking.com or payments made through the link.
+      if (on) setInterval(() => { if (!document.querySelector('dialog[open]') && document.visibilityState === 'visible') Store.pull().then(ch => { if (ch) refresh(); }).catch(() => {}); }, 60000);
+    });
   }
 
-  return { dialog, go, newBooking };
+  return { dialog, go, newBooking, refresh, Ops };
 })();

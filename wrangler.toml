@@ -1,10 +1,19 @@
-# Cloudflare Pages project (stage 1: static screens only, no backend yet)
+# Cloudflare Pages project: static screens in public/, server in functions/ (+ server/),
+# database D1 (SQLite). Nothing is deployed until the manager approves it.
 name = "shavit-calendar"
 pages_build_output_dir = "public"
 compatibility_date = "2026-12-01"
 
-# Stage 2 will add D1 and Pages Functions (/functions/api/*):
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "shavit"
-# database_id = "<to be created>"
+[[d1_databases]]
+binding = "DB"
+database_name = "shavit"
+# Local runs need no real id. Before a real deploy: `wrangler d1 create shavit` and paste the id here.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[vars]
+# "mock" = every outside service (Beds24, Z-Credit, iCount, WhatsApp) is simulated.
+# Do not change this until real connections are explicitly approved.
+INTEGRATIONS = "mock"
+# "1" allows "reset sample data". Turn off when real data goes in.
+DEMO_MODE = "1"

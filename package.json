@@ -1,0 +1,17 @@
+{
+  "name": "shavit-calendar",
+  "private": true,
+  "type": "module",
+  "description": "Bookings calendar for Shavit zimmers (Cloudflare Pages + D1). All outside integrations are mocked.",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply shavit --local && wrangler pages dev public",
+    "dev:node": "node --no-warnings server/dev.mjs",
+    "db:migrate:local": "wrangler d1 migrations apply shavit --local",
+    "test": "node --no-warnings --test \"tests/*.test.mjs\"",
+    "test:e2e": "node --no-warnings tests/e2e/run.mjs"
+  },
+  "engines": { "node": ">=22.5" },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

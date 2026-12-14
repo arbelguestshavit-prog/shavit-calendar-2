@@ -1,6 +1,6 @@
 /* Guests: list, and a guest card with booking history, notes, VIP and blacklist. */
 const Guests = (() => {
-  let root, q = '', filter = 'all';
+  let root, q = '', filter = 'all', shown = 50;
   const SRC = Store.SOURCES;
 
   function stats(g) {
@@ -12,6 +12,7 @@ const Guests = (() => {
       cancelled: bs.filter(b => b.status === 'cancelled').length,
       nights: done.reduce((s, b) => s + U.diff(b.from, b.to), 0),
       spent: bs.filter(b => b.status !== 'cancelled').reduce((s, b) => s + Store.totals(b).total, 0),
+      paid: bs.reduce((s, b) => s + Store.totals(b).paid, 0),
       last: done.filter(b => b.from < t)[0],
     };
   }
@@ -35,11 +36,12 @@ const Guests = (() => {
       </div>
       <div class="card flush"><table class="gtab stack">
         <thead><tr><th>שם</th><th>טלפון</th><th>שהיות</th><th>לילות</th><th>סה״כ שילם</th><th>ביקור אחרון</th><th></th></tr></thead>
-        <tbody>${rows.map(({ g, s }) => `<tr data-g="${g.id}" class="${g.blacklist ? 'blrow' : ''}">
-          <td><a href="#guest-${g.id}"><b>${U.esc(g.name)}</b></a></td><td dir="ltr">${U.esc(g.phone)}</td>
-          <td>${s.stays}${s.upcoming ? ` <small>(+${s.upcoming} עתידית)</small>` : ''}</td><td>${s.nights}</td><td>${U.money(s.spent)}</td>
+        <tbody>${rows.slice(0, shown).map(({ g, s }) => `<tr data-g="${g.id}" class="${g.blacklist ? 'blrow' : ''}">
+          <td><a href="#guest-${g.id}"><b>${U.esc(g.name)}</b></a></td><td><span dir="ltr">${U.esc(g.phone)}</span></td>
+          <td>${s.stays}${s.upcoming ? ` <small>(+${s.upcoming} עתידית)</small>` : ''}</td><td>${s.nights}</td><td>${U.money(s.paid)}</td>
           <td>${s.last ? U.dmy(s.last.from) : '—'}</td><td>${flags(g)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">לא נמצאו אורחים</td></tr>'}</tbody>
-      </table></div>`;
+      </table></div>
+      ${rows.length > shown ? `<p class="more"><span class="muted">מוצגים ${shown} מתוך ${rows.length} אורחים.</span> <button data-more="1">הצגת עוד 50</button></p>` : `<p class="muted more">${rows.length} אורחים</p>`}`;
   }
 
   function card(el, id) {
@@ -91,13 +93,14 @@ const Guests = (() => {
 
   function mount(el) {
     root = el;
-    el.addEventListener('input', e => { if (e.target.id === 'g-q') { q = e.target.value; const pos = e.target.selectionStart; list(el); const n = el.querySelector('#g-q'); n.focus(); n.setSelectionRange(pos, pos); } });
+    el.addEventListener('input', e => { if (e.target.id === 'g-q') { q = e.target.value; shown = 50; const pos = e.target.selectionStart; list(el); const n = el.querySelector('#g-q'); n.focus(); n.setSelectionRange(pos, pos); } });
     el.addEventListener('change', e => {
       if (e.target.dataset.gk === 'blacklist') { const g = Store.guest(el.dataset.gid); g.blacklist = e.target.checked; readCard(g); card(el, g.id); }
     });
     el.addEventListener('click', e => {
       const b = e.target.closest('button');
-      if (b && b.dataset.f) { filter = b.dataset.f; list(el); return; }
+      if (b && b.dataset.f) { filter = b.dataset.f; shown = 50; list(el); return; }
+      if (b && b.dataset.more) { shown += 50; list(el); return; }
       if (b && b.dataset.gsave) { const g = Store.guest(el.dataset.gid); readCard(g); if (!g.name.trim()) return U.toast('צריך שם', 'err'); Store.save(); card(el, g.id); U.toast('כרטיס האורח נשמר', 'ok'); return; }
       if (b && b.dataset.gnew) { const g = Store.guest(el.dataset.gid); readCard(g); Store.save(); App.newBooking({ guestId: g.id, guest: { name: g.name, phone: g.phone, email: g.email, idNo: g.idNo } }); return; }
       const tr = e.target.closest('tr[data-g]');

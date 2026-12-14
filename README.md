@@ -1,15 +1,72 @@
-# יומן הזמנות צימרים שביט — שלב 1 (מסכים עם נתונים מזויפים)
+# יומן הזמנות צימרים שביט
 
-אין כאן שום חיבור אמיתי. כל ההזמנות, האורחים והמחירים לדוגמה, וכל החיבורים החיצוניים מדומים.
+שלבים 1–6 בנויים. **אין כאן שום חיבור אמיתי**: כל ההזמנות, האורחים והמחירים לדוגמה, וכל השירותים החיצוניים (Beds24/בוקינג, Z-Credit, iCount, וואטסאפ דרך shavit-bot) מדומים. שכבת הדמה מחזירה תשובות לדוגמה במבנה של ה-API האמיתי, וכל קריאה נרשמת במסך "חיבורים מדומים". חיבור אמיתי יקרה רק אחרי אישור מפורש של גפן.
 
-## מבנה
-- `public/` — האתר הסטטי (Cloudflare Pages). בלי build, JavaScript רגיל.
-  - `js/util.js` — תאריכים, כסף, הודעות.
-  - `js/data.js` — נתוני הדוגמה וכל הלוגיקה: מחירונים, כללים (מינימום לילות, CTA/CTD, סגירה), זמינות, התנגשויות, חישוב מחיר הזמנה. בשלב 2 הנתונים עוברים ל-D1 מאחורי Worker, והפונקציות כאן הן החוזה.
-  - `js/mocks.js` — שכבה מדומה ל-Beds24 v2, Z-Credit WebCheckout, iCount v3 ו-shavit-bot (360dialog). מחזירה תשובות לדוגמה במבנה של ה-API האמיתי ורושמת כל קריאה במסך "חיבורים מדומים". המבנים לפי התיעוד הציבורי וצריך לאמת מול התיעוד העדכני לפני חיבור אמיתי.
-  - `js/prices.js`, `js/board.js`, `js/booking.js` — שלושת המסכים. `js/app.js` — ניתוב (#board, #prices, #booking-<id>, #mocks) ודיאלוגים.
-- `wrangler.toml` — הגדרת Pages, עם מקום ל-D1 בשלב 2.
+## מה יש בכל שלב
+1. **מסכים** – לוח תפוסה, מחירים וזמינות, דף הזמנה, אורחים, דוחות.
+2. **מסד נתונים והזמנות** – שרת (Cloudflare Pages Functions) ומסד נתונים D1. המסכים שולחים לשרת רק מה שהשתנה, והשרת בודק כל הזמנה: לא שומר הזמנה כפולה על אותה יחידה, יותר אנשים ממה שהיחידה מכילה, או תאריכים לא תקינים. תשלום שנכנס דרך הלינק לא נמחק גם אם מסך ישן שומר את ההזמנה.
+3. **מחירונים וכללים** – לכל מחירון: מחיר לפי יום (רגיל/חמישי/שישי), אדם נוסף, מחיר בוקינג ידני או "ישיר + אחוז", מינימום לילות לפי יום הכניסה, הנחה לשהות ארוכה. מחיר או כלל שנקבע בתא גובר על המחירון. אותה בדיקה (מינימום לילות, אין כניסה/יציאה, סגור למכירה, תפוס) רצה בדף ההזמנה, בשרת ובהזמנות מבוקינג.
+4. **סליקה וחשבוניות (מדומה)** – לכל הזמנה לינק קבוע `/pay/<קוד>`. בכל פתיחה הוא מחשב כמה נשאר לשלם ויוצר עמוד תשלום חדש אצל Z-Credit או iCount (כי שלהם פגים אחרי כ-30 דקות). כשהתשלום עובר: התשלום נרשם פעם אחת בלבד, נוצרת חשבונית מס/קבלה ב-iCount, והאורח מקבל תודה בוואטסאפ. גם שמירת כרטיס לביטחון (J5) בלי חיוב.
+5. **מנהל ערוצים (מדומה)** – הזמנה חדשה, שינוי או ביטול מבוקינג (דרך Beds24) נכנסים ליומן לבד. אם היחידה תפוסה, ההזמנה לא נכנסת כפולה: היא נכנסת ל"חניה", מסומנת, ונשלחת התראה. כל שמירה של מחיר, כלל או הזמנה מעדכנת את בוקינג. יש גם סנכרון מלא ובדיקת הזמנות שפוספסו.
+6. **בדיקות** – 42 בדיקות אוטומטיות לשלבים 2–5 ובדיקה בדפדפן אמיתי (מחשב וטלפון). רצות אוטומטית ב-GitHub בכל שינוי.
 
-## הרצה מקומית
-`npx wrangler pages dev public` או כל שרת סטטי (`python3 -m http.server -d public`).
-הנתונים נשמרים בדפדפן (localStorage) רק לצורך ההדגמה; "איפוס כל נתוני הדוגמה" במסך החיבורים המדומים מחזיר להתחלה.
+## תוספות מבוק און ליין ומאיזיגו
+- דף ההזמנה בסדר של בוק און ליין: סטטוס ותאריכים עם שעות כניסה ויציאה, לקוח (חיפוש לקוח קיים, שפה, תייר פטור ממע״מ), יחידה ואורחים (כולל תינוקות ושובר), תוספות, סיכום מחיר (הנחה בסכום או באחוז, לפני מע״מ, מע״מ 18%), כרטיס אשראי, הערות ללקוח, תקנון בעברית/אנגלית/רוסית שאפשר לערוך בכל הזמנה, מידע פנימי (מקור הגעה, סוכן, מספר רכב, הערות פנימיות, קבצים).
+- סרגל פעולות: הדפסה, שליחה לאישור וחתימה בוואטסאפ / SMS / מייל, תשלומים, קבצים, כרטיס לקוח, צ׳ק אין וצ׳ק אאוט.
+- יחידות מקושרות: כמה יחידות באותה הזמנה, לכל אחת מחיר, הנחה ושובר משלה, וסיכום של כל ההזמנה.
+- סטטוסים: חדשה/ממתינה, מאושרת, נכנסו, יצאו, בוטלה, עם צבע בלוח.
+- מסך כרטיסי אשראי ותשלומים (#pay-<הזמנה>): חיוב חד פעמי עם תשלומים, אימות ושמירת כרטיס, בקשת תשלום (עד 12 תשלומים, סוג מסמך, על שם, ת״ז, תיאור, וואטסאפ/SMS/מייל), בקשת אשראי לביטחון, כרטיסים שמורים עם חיוב / זיכוי / תפיסת מסגרת, יומן חיובים, בקשות פתוחות, תשלום ידני גם במטבע זר.
+- לוח התפוסה: חלון קטן בלחיצה על הזמנה (פרטים, סטטוס, תשלום, צ׳ק אין, ביטול, כרטיס לקוח), ותצוגת חודש עם מספר היחידות הפנויות בכל יום ופירוט היום שנבחר.
+- כל החיבורים עדיין מדומים: Z-Credit, iCount, וואטסאפ, וגם SMS ומייל (ספק עוד לא נבחר). קבצים: נשמר רק השם, עד שיאושר אחסון.
+
+## חיבור iCount מדומה (MOCK בלבד)
+- `public/js/icount-client.js`: מודול אחד, `MODE = 'MOCK'` קבוע, ואין בקוד מצב LIVE. אין בו שום קריאת רשת. כל תשובה של "iCount" נוצרת בתוך המערכת, במבנה דומה ל-API V3 (הנחות מסומנות בקובץ, ברשימה ASSUMPTIONS).
+- פונקציות: createOrUpdateClient, createPaymentLink (עמוד דמה פנימי #demopay-…), onPaymentResult (שולם → תשלום דמה + חשבונית מס קבלה DEMO-1001…), storeCard (טוקן פיקטיבי בלבד), chargeStoredCard (רק אחרי אישור ״האם לחייב?״), createInvoiceReceipt (ביט / מזומן / אשראי, ארוחות כשורות נפרדות), listForBooking.
+- במסמך: לפני מע״מ, מע״מ 18%, סה״כ. הזמנה או מסמך מעל 5,000 ₪: ״מספר הקצאה (דמה)״. בתיאור: מספר ההזמנה ושם האורח.
+- המסך: בראש ״כרטיסי אשראי ותשלומים״ של כל הזמנה, ורשימת מסמכי ותשלומי הדמה גם בדף ההזמנה.
+
+## חיבור וובוק מדומה (MOCK בלבד)
+- `public/js/wubook.js`: `MODE = 'MOCK'` קבוע, אין קוד רשת. נבחר ה-API הישן "Wired" (XML-RPC) כי הוא מתועד שדה אחר שדה; כל ההעברה בפונקציה אחת (makeTransport) כדי שאפשר יהיה להחליף ל-JSON.
+- הזמנות הדמה בנויות בשמות השדות של Wired (reservation_code, status 1/2/3/4/5, date_arrival בפורמט dd/mm/yyyy, booked_rooms, rooms_occupancies, id_channel, channel_data.vat_included, modified_reservations, was_modified...). ההנחות ברשימה ASSUMPTIONS בקובץ.
+- המערכת: מע״מ לפי vat_included, תייר פטור, ביטול (נשמר ולא נמחק), שינוי (קוד חדש + modified_reservations), כפילות (אותו rcode לא נכנס פעמיים), התנגשות (לא דורסת, חניה + התראה), כמה יחידות, כל המתחם.
+- לוובוק (נרשם בלוג בלבד): update_avail (תפוס = avail 0), rplan_update_rplan_values (סגור למכירה = closed 1), update_plan_prices (מחיר ÷ 1.18).
+- מסך: #wubook (מחולל, מיפוי חדרים, לוג גולמי). הלוג ושרת הדמה נשמרים בדפדפן.
+
+## איך מריצים על המחשב
+צריך Node.js 22 ומעלה.
+```
+npm install
+npm run dev          # השרת האמיתי של Cloudflare על המחשב, עם D1 מקומי: http://localhost:8788
+npm run dev:node     # דרך מהירה בלי כלי Cloudflare
+npm test             # הבדיקות
+npm run test:e2e     # בדיקה בדפדפן (צריך Playwright)
+```
+בפתיחה הראשונה נתוני הדוגמה נטענים למסד הנתונים. בלי שרת (למשל בתצוגה המקדימה) האתר עובד כמו קודם, והנתונים נשמרים בדפדפן.
+
+## לפני עלייה לאוויר (לא נעשה, מחכה לאישור)
+- חשבון Cloudflare, `wrangler d1 create shavit`, והעתקת המזהה ל-`wrangler.toml`.
+- **הגנה בסיסמה**: Cloudflare Access על כל האתר, חוץ מ-`/pay/*` ומכתובות ה-webhook. לשרת עצמו אין כרגע מסך כניסה.
+- סודות: `PAY_CALLBACK_SECRET`, `BEDS24_WEBHOOK_SECRET`, `CRON_SECRET` (דוגמה ב-`.dev.vars.example`).
+- `DEMO_MODE` ל-0 לפני שמכניסים נתונים אמיתיים.
+- תזכורות וואטסאפ: Worker קטן ב-`cron/` שמפעיל אותן כל שעה.
+- כל חיבור אמיתי: לאמת מול התיעוד העדכני של הספק, להוסיף מימוש אמיתי ב-`public/js/providers.js` בצד השרת בלבד, ורק אז לשנות `INTEGRATIONS`. כל עוד הערך אינו `mock` השרת מסרב לפנות החוצה.
+
+---
+
+## Technical notes (English)
+- `public/` – static screens (plain JS, no build). `js/core.js` = shared domain logic (prices, rate periods, rules, availability, totals, `checkStay`, `quote`, Beds24 mapping, channel import, reminder schedule), used by both the browser and the server. `js/providers.js` = the mock integration layer (request/response shapes), also shared. `js/data.js` = the screens' store: localStorage in preview mode; in server mode it diffs state and POSTs changes to `/api/sync`.
+- `server/app.js` – the single request handler (`/api/*`, `/pay/*`); `server/db.js` – D1 reads/writes; `functions/` – Pages Functions entry points; `migrations/` – D1 schema; `server/sqlite-d1.js` + `server/dev.mjs` – a D1 stand-in on `node:sqlite` for tests and a wrangler-free runner.
+- API: `GET /api/health`, `GET /api/state`, `POST /api/import` (first run / demo reset), `POST /api/sync`, `GET /api/bookings?from&to`, `GET /api/bookings/:id`, `GET|POST /api/quote`, `POST /api/mock/{zcredit|icount|whatsapp}/:fn`, `POST /api/pay/callback/zcredit` (secret), `GET /pay/:token?k=deposit|balance|guarantee`, `POST /api/channel/beds24/webhook` (secret), `POST /api/channel/{simulate|pull|full-sync}`, `GET /api/channel/events`, `GET /api/reminders`, `POST /api/reminders/run`.
+- Integration shapes follow the providers' public docs as understood (Beds24 API v2, Z-Credit WebCheckout, iCount API v3, WhatsApp Cloud API via 360dialog) and must be re-verified before any real connection. With a real Z-Credit callback the server must also confirm the transaction with Z-Credit before trusting it.
+
+## Several units in one order (inline)
+On a booking page, "+ הוספת יחידה נוספת להזמנה" adds a box right there ("יחידה 2 בהזמנה", "יחידה 3 בהזמנה"...), without leaving the page or scrolling. Each box has its own unit, check-in and check-out dates, guests, manual price and voucher, with its own clash and capacity checks (against other bookings and against the other units of the same order). One save writes all units with a shared `groupId`; removing a saved unit cancels it on save. The summary shows the whole order's total.
+
+## QA round 2 (2026-12-14)
+- Running booking numbers: `b.num` (1001, 1002...), given by `Core.numberBookings` (client on save, server on sync/import). `b.id` stays the technical key.
+- Nothing is deleted: a block is cancelled after a confirmation and can be restored. Cancelling a booking from its page also asks first.
+- Reports: bookings list of the month with CSV export and print.
+- Whole compound: "כל המתחם" in the booking form (7 linked units), closing unit 0 closes all units, optional own price (`settings.wholePrice`, "מחיר לכל המתחם" on the prices screen), WuBook whole-compound import is all or nothing (a clash parks the whole order).
+- Board drag: always asks, shows the price change and day-rule breaches; locked for checked-out, past, channel (dates) and invoiced (price change) bookings; parking keeps the price.
+- Input checks in `checkStay`: deposit 0–100, no negative guests/price/discount, "נכנסו"/"יצאו" only from the arrival day.
+- Special periods inherit minimum nights and long-stay discounts from the regular period unless they set their own (`los: []` = none). Document numbers never repeat after a reset. WuBook VAT follows the settings.

@@ -22,12 +22,14 @@ const Reports = (() => {
       if (b.kind === 'block') continue;
       if (b.status === 'cancelled') { if (b.from >= first && b.from <= last) cancelled++; continue; }
       const t = Store.totals(b);
+      // What the guest really pays: after the booking discount, and without VAT for a VAT-exempt tourist.
+      const f = t.sub > 0 ? t.total / t.sub : 1, addonRev = t.addonSum * f;
       if (b.from >= first && b.from <= last) {
-        bookings++; addons += t.addonSum; srcs[b.source].addons += t.addonSum;
+        bookings++; addons += addonRev; srcs[b.source].addons += addonRev;
         if (b.kind === 'stay') { srcs[b.source].bookings++; guests += (+b.adults || 0) + (+b.children || 0); }
       }
       if (b.kind !== 'stay' || !b.unit) continue;
-      const len = U.diff(b.from, b.to), per = len ? t.lodging / len : 0;
+      const len = U.diff(b.from, b.to), per = len ? t.lodging * f / len : 0;
       for (let i = 0; i < len; i++) {
         const d = U.add(b.from, i);
         if (d < first || d > last) continue;
@@ -91,7 +93,49 @@ const Reports = (() => {
           </tbody></table>
           <p class="muted">עמלת בוקינג של ${COMMISSION * 100}% היא הערכה לדוגמה. בשלב מנהל הערוצים נשתמש בעמלה האמיתית מכל הזמנה.</p>
         </section>
-      </div>`;
+      </div>
+      ${listHtml()}`;
+  }
+
+  /* ---- bookings list of the month: on screen, as a spreadsheet file, or printed ---- */
+  let lf = 'active';
+  const LF = { active: 'הזמנות פעילות', all: 'הכול, כולל מבוטלות', cancelled: 'רק מבוטלות', block: 'חסימות (כולל מבוטלות)' };
+  const COLS = ['מספר', 'סטטוס', 'שם', 'טלפון', 'יחידה', 'כניסה', 'יציאה', 'לילות', 'אורחים', 'מקור', 'סה״כ', 'שולם', 'יתרה'];
+  function listRows() {
+    const first = `${month}-01`, last = U.add(first, monthDays(month) - 1);
+    return Store.state.bookings.filter(b => b.from <= last && b.to > first || (b.from >= first && b.from <= last))
+      .filter(b => lf === 'block' ? b.kind === 'block' : b.kind !== 'block' && (lf === 'all' || (lf === 'cancelled') === (b.status === 'cancelled')))
+      .sort((a, b) => a.from.localeCompare(b.from) || (+a.unit || 99) - (+b.unit || 99))
+      .map(b => { const t = Store.totals(b); return { b, cells: [b.num || '', Store.STATUSES[b.status] || b.status, b.guest.name || '', b.guest.phone || '', b.kind === 'meal' ? 'בלי לינה' : b.unit ? 'יחידה ' + b.unit : 'חניה', U.dmy(b.from), U.dmy(b.to),
+        b.kind === 'meal' ? 0 : U.diff(b.from, b.to), (+b.adults || 0) + (+b.children || 0) + (+b.infants || 0), b.kind === 'block' ? 'חסימה' : SRC[b.source].label, t.total, t.paid, t.balance] }; });
+  }
+  function listHtml() {
+    const rows = listRows(), sum = i => rows.reduce((s, r) => s + (+r.cells[i] || 0), 0);
+    return `<section class="card" id="r-list"><h2>רשימת הזמנות · ${mLabel(month)}</h2>
+      <div class="toolbar"><label>מה להציג <select id="r-lf">${Object.entries(LF).map(([k, v]) => `<option value="${k}" ${k === lf ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        <button data-list="csv">ייצוא לקובץ אקסל (CSV)</button><button data-list="print">הדפסת הרשימה</button><span class="muted">${rows.length} שורות</span></div>
+      <div class="scroll"><table class="rtab stack"><thead><tr>${COLS.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>
+      ${rows.map(({ b, cells }) => `<tr>${cells.map((c, i) => `<td>${i === 0 ? `<a href="#booking-${b.id}">${U.esc(c)}</a>` : i === 3 ? `<span dir="ltr">${U.esc(c)}</span>` : i > 9 ? U.money(c) : U.esc(c)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${COLS.length}" class="muted">אין שורות בחודש הזה</td></tr>`}
+      </tbody>${rows.length ? `<tfoot><tr><td colspan="7">סה״כ</td><td>${sum(7)}</td><td>${sum(8)}</td><td></td><td>${U.money(sum(10))}</td><td>${U.money(sum(11))}</td><td>${U.money(sum(12))}</td></tr></tfoot>` : ''}</table></div></section>`;
+  }
+  function exportCsv() {
+    const q = v => `"${String(v).replace(/"/g, '""')}"`;
+    const text = '\ufeff' + [COLS, ...listRows().map(r => r.cells)].map(r => r.map(q).join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    a.download = `shavit-bookings-${month}.csv`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    U.toast('הקובץ ירד למחשב. הוא נפתח באקסל ובגוגל שיטס', 'ok');
+  }
+  function printList() {
+    const rows = listRows(), w = window.open('', '_blank');
+    if (!w) return U.toast('הדפדפן חסם את חלון ההדפסה. אפשר לייצא לקובץ במקום', 'err');
+    w.document.write(`<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>רשימת הזמנות ${mLabel(month)}</title>
+      <style>body{font-family:Arial,sans-serif;margin:16px}h1{font-size:18px}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #999;padding:4px 6px;text-align:right}th{background:#eee}</style></head><body>
+      <h1>צימרים שביט · רשימת הזמנות · ${mLabel(month)} · ${LF[lf]}</h1><p>הודפס ב-${U.now()} · ${rows.length} שורות · נתונים לדוגמה</p>
+      <table><thead><tr>${COLS.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.cells.map((c, i) => `<td>${i > 9 ? U.money(c) : U.esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>
+      <script>print()<\/script></body></html>`);
+    w.document.close();
   }
 
   function mount(el) {
@@ -100,8 +144,10 @@ const Reports = (() => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.m) { month = b.dataset.m === '0' ? U.today().slice(0, 7) : addMonth(month, +b.dataset.m); render(); }
       if (b.dataset.pick) { month = b.dataset.pick; render(); }
+      if (b.dataset.list === 'csv') exportCsv();
+      if (b.dataset.list === 'print') printList();
     });
-    el.addEventListener('change', e => { if (e.target.id === 'r-month' && e.target.value) { month = e.target.value; render(); } });
+    el.addEventListener('change', e => { if (e.target.id === 'r-month' && e.target.value) { month = e.target.value; render(); } if (e.target.id === 'r-lf') { lf = e.target.value; const y = scrollY; render(); scrollTo(0, y); } });
   }
 
   return { mount, render: el => { if (el) root = el; render(); } };

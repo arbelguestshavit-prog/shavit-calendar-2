@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local runs (wrangler reads it). Never commit real secrets.
+PAY_CALLBACK_SECRET=dev-secret
+BEDS24_WEBHOOK_SECRET=dev-secret
+CRON_SECRET=dev-secret

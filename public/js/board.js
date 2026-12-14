@@ -1,6 +1,7 @@
 /* Screen 2: occupancy board (units x days), with drag & drop and a parking strip. */
 const Board = (() => {
-  const V = { start: U.today(), days: 7 };
+  const V = { start: U.today(), days: 7, view: 'board', month: U.today().slice(0, 7), sel: U.today() };
+  const ST = Store.STATUSES;
   let root, drag = null, press = null;
 
   const label = b => b.kind === 'block' ? U.esc(b.guest.name || 'חסום') :
@@ -14,11 +15,13 @@ const Board = (() => {
       if (e <= s) return '';
       const cutS = b.from < first, cutE = U.diff(first, b.to) > n;
       const gst = b.guestId && Store.guest(b.guestId);
-      return `<div class="bar k-${b.kind} s-${b.source}${gst && gst.blacklist ? ' bl' : ''}${b.status === 'pending' ? ' pend' : ''}${cutS ? ' cs' : ''}${cutE ? ' ce' : ''}" data-bk="${b.id}" style="grid-column:${s + 2}/${e + 2}" tabindex="0" role="button" title="${U.esc(b.guest.name)} · ${U.dm(b.from)}–${U.dm(b.to)}${gst && gst.blacklist ? ' · ברשימה השחורה' : ''}" aria-label="${b.kind === 'block' ? 'חסימה' : 'הזמנה'} ${U.esc(b.guest.name)} ${U.dm(b.from)} עד ${U.dm(b.to)}">${icon(b)}${gst && gst.blacklist ? '<i class="blm" aria-hidden="true">!</i>' : ''}${gst && gst.vip ? '<i class="vipm" aria-hidden="true">★</i>' : ''}<span>${label(b)}</span></div>`;
+      return `<div class="bar k-${b.kind} s-${b.source}${gst && gst.blacklist ? ' bl' : ''}${b.kind === 'stay' ? ' st-' + b.status : ''}${b.status === 'pending' ? ' pend' : ''}${cutS ? ' cs' : ''}${cutE ? ' ce' : ''}" data-bk="${b.id}" style="grid-column:${s + 2}/${e + 2}" tabindex="0" role="button" title="${U.esc(b.guest.name)} · ${U.dm(b.from)}–${U.dm(b.to)}${gst && gst.blacklist ? ' · ברשימה השחורה' : ''}" aria-label="${b.kind === 'block' ? 'חסימה' : 'הזמנה'} ${U.esc(b.guest.name)} ${U.dm(b.from)} עד ${U.dm(b.to)}">${icon(b)}${gst && gst.blacklist ? '<i class="blm" aria-hidden="true">!</i>' : ''}${gst && gst.vip ? '<i class="vipm" aria-hidden="true">★</i>' : ''}<span>${label(b)}</span></div>`;
     }).join('');
   }
 
   function render() {
+    closePop();
+    if (V.view === 'month') return renderMonth();
     const days = U.range(V.start, V.days), t = U.today();
     const S = Store.state;
     const cols = `style="--n:${V.days}"`;
@@ -53,6 +56,7 @@ const Board = (() => {
         </div>
         <button class="save" data-new="1">+ הזמנה חדשה</button>
       </div>
+      ${(() => { const ob = S.bookings.filter(b => b.overbooked && !b.unit && Store.active(b)); return ob.length ? `<p class="msg err big" role="alert">⚠ התנגשות: ${ob.length} הזמנות מהערוץ נכנסו על יחידה תפוסה ולא דרסו אותה. הן בחניה: ${ob.map(b => `<a href="#booking-${b.id}">${U.esc(b.guest.name)} ${U.dm(b.from)} (רצו יחידה ${b.overbooked.wanted})</a>`).join(', ')}</p>` : ''; })()}
       <div class="park" data-park="1">
         <b>הזמנה חונה</b>
         <div class="pchips">${parked.length ? parked.map(b => `<div class="bar chip s-${b.source}" data-bk="${b.id}" tabindex="0" role="button">${icon(b)}<span>${label(b)} · ${U.dm(b.from)} עד ${U.dm(b.to)}</span></div>`).join('') : '<span class="muted">אין הזמנות בחניה</span>'}</div>
@@ -68,8 +72,9 @@ const Board = (() => {
       </div></div>
       <div class="legend">
         <span><i class="src s-booking">B</i> בוקינג</span><span><i class="src s-bot">W</i> בוט וואטסאפ</span><span><i class="src s-phone">ט</i> טלפון או ידני</span>
-        <span><i class="sw blk"></i> חסום</span><span class="muted">לחיצה על הזמנה פותחת אותה. גרירה מעבירה ליחידה או לתאריכים אחרים (בטלפון: לחיצה ארוכה ואז גרירה). לחיצה על משבצת ריקה פותחת הזמנה חדשה.</span>
-      </div>`;
+        <span><i class="sw blk"></i> חסום</span>${statusLegend()}<span class="muted">לחיצה על הזמנה פותחת חלון קטן עם פרטים ופעולות. גרירה מעבירה ליחידה או לתאריכים אחרים (בטלפון: לחיצה ארוכה ואז גרירה). לחיצה על משבצת ריקה פותחת הזמנה חדשה.</span>
+      </div>
+      ${recentHtml()}`;
     if (V.days === 7) return;
     const tc = root.querySelector('.bh.today');
     if (tc) tc.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -79,23 +84,61 @@ const Board = (() => {
     return `${U.esc(parts.join(' + ') || 'ארוחה')} · ${(+b.adults || 0) + (+b.children || 0)} אנשים`;
   };
 
+  /* ---- latest bookings: the ones that came in most recently, newest first ---- */
+  let recentN = 10;
+  function recentHtml() {
+    const all = Store.state.bookings.filter(b => b.kind !== 'block')
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || (+b.num || 0) - (+a.num || 0));
+    const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getDate()}.${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    return `<section class="card recent"><h2>הזמנות אחרונות</h2>
+      <div class="scroll"><table class="rtab stack"><thead><tr><th>מספר</th><th>התקבלה</th><th>שם</th><th>יחידה</th><th>תאריכים</th><th>מקור</th><th>סטטוס</th><th>סה״כ</th><th>יתרה</th></tr></thead><tbody>
+      ${all.slice(0, recentN).map(b => { const t = Store.totals(b); return `<tr><td><a href="#booking-${b.id}"><b>${b.num || ''}</b></a></td><td>${when(b.createdAt)}</td><td><a href="#booking-${b.id}">${U.esc(b.guest.name || 'ללא שם')}</a></td>
+        <td>${b.kind === 'meal' ? 'בלי לינה' : b.unit ? 'יחידה ' + b.unit : 'חניה'}</td><td>${U.dm(b.from)}–${U.dm(b.to)}</td><td>${U.esc(Store.SOURCES[b.source].label)}</td>
+        <td><span class="stp st-${b.status}">${U.esc(ST[b.status] || b.status)}</span></td><td>${U.money(t.total)}</td><td>${U.money(t.balance)}</td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">עוד אין הזמנות</td></tr>'}
+      </tbody></table></div>
+      ${all.length > recentN ? `<p class="more"><button class="ghost" data-recent="1">הצגת עוד 10</button><a href="#reports">לרשימה המלאה, עם ייצוא והדפסה</a></p>` : ''}</section>`;
+  }
+
   /* ---- moving bookings ---- */
   async function moveTo(b, unit, from) {
     const nights = U.diff(b.from, b.to);
     const to = U.add(from, nights);
+    const datesMove = from !== b.from, where = u => u ? 'יחידה ' + u : 'חניה';
+    // Bookings that must not be moved by a drag. They can still be changed, on purpose, on the booking page.
+    if (b.kind === 'stay') {
+      const lock = b.status === 'checkedout' ? 'ההזמנה כבר יצאה' : b.to <= U.today() ? 'זאת הזמנה מהעבר'
+        : b.status === 'checkedin' && datesMove ? 'האורחים כבר נכנסו, אי אפשר להזיז תאריכים (אפשר להחליף יחידה)'
+        : ShavitCore.isChannel(b) && datesMove ? 'הזמנה שהגיעה מערוץ (בוקינג/וובוק): תאריכים משנים רק בערוץ. אפשר להחליף יחידה' : '';
+      if (lock) { U.toast(`אי אפשר להזיז בגרירה: ${lock}. לשינוי מכוון פותחים את דף ההזמנה`, 'err'); return; }
+    }
     if (unit) {
       const c = Store.conflicts(unit, from, to, b.id);
       if (c.length) { U.toast(`יחידה ${unit} תפוסה (${U.esc(c[0].guest.name)}). אפשר להעביר קודם את ההזמנה השנייה לחניה.`, 'err'); return; }
       const u = Store.UNITS.find(x => x.id === unit);
-      if ((+b.adults || 0) + (+b.children || 0) > u.max) U.toast(`שימו לב: ביחידה ${unit} יש מקום ל-${u.max} אנשים`, 'err');
+      if (b.kind === 'stay' && (+b.adults || 0) + (+b.children || 0) > u.max) { U.toast(`אי אפשר להעביר: ביחידה ${unit} יש מקום לעד ${u.max} אנשים, ובהזמנה ${(+b.adults || 0) + (+b.children || 0)}`, 'err'); return; }
     }
-    const was = `${b.unit ? 'יחידה ' + b.unit : 'חניה'} ${U.dm(b.from)}`;
-    Object.assign(b, { unit, from, to });
-    b.log.push({ at: U.now(), text: `הועברה מ${was} אל ${unit ? 'יחידה ' + unit : 'חניה'} ${U.dm(from)}` });
-    Store.upsert(b);
-    render();
-    U.toast(unit ? `${b.guest.name} הועברו ליחידה ${unit}, ${U.dm(from)}–${U.dm(to)}` : `${b.guest.name} בחניה`, 'ok');
-    if (b.source === 'booking' && unit) Mock.beds24.updateBooking(b);
+    const next = Object.assign(U.clone(b), { unit, from, to });
+    const before = Store.totals(b).total, after = Store.totals(next).total;
+    if (b.kind === 'stay' && (b.invoices || []).length && after !== before) { U.toast(`אי אפשר להזיז בגרירה: כבר הופקה חשבונית להזמנה, וההזזה משנה את המחיר (${U.money(before)} ← ${U.money(after)}). שנו בדף ההזמנה`, 'err'); return; }
+    const rules = unit && b.kind === 'stay' ? Store.checkStay(next).filter(([lv, code]) => lv === 'warn' && ShavitCore.RULE_CODES.includes(code)) : [];
+    const apply = () => {
+      const was = `${where(b.unit)} ${U.dm(b.from)}`;
+      Object.assign(b, { unit, from, to });
+      b.log.push({ at: U.now(), text: `הועברה מ${was} אל ${where(unit)} ${U.dm(from)}${after !== before ? `, המחיר השתנה מ-${U.money(before)} ל-${U.money(after)}` : ''}${rules.length ? ' (אושרה חריגה מכללי הימים)' : ''}` });
+      Store.keep(b); Store.upsert(b);
+      render();
+      U.toast(unit ? `${b.guest.name} הועברו ל${where(unit)}, ${U.dm(from)}–${U.dm(to)}` : `${b.guest.name} בחניה`, 'ok');
+      if (b.source === 'booking' && unit) Mock.beds24.updateBooking(b);
+      return true;
+    };
+    // Always ask first, and show exactly what changes.
+    App.dialog(b.kind === 'block' ? 'להזיז את החסימה?' : 'להזיז את ההזמנה?', `
+      <p><b>${U.esc(b.guest.name || '')}</b>${b.num ? ` · הזמנה ${b.num}` : ''}</p>
+      <dl class="sum"><dt>עכשיו</dt><dd>${where(b.unit)} · ${U.dm(b.from)}–${U.dm(b.to)}</dd><dt>אחרי ההזזה</dt><dd><b>${where(unit)} · ${U.dm(from)}–${U.dm(to)}</b></dd>
+      ${b.kind === 'stay' ? `<dt>מחיר</dt><dd>${after !== before ? `<b>${U.money(before)} ← ${U.money(after)}</b>` : `${U.money(before)}, בלי שינוי`}</dd>` : ''}</dl>
+      ${after !== before ? '<p class="msg warn">המחיר משתנה לפי התאריכים או היחידה החדשים. אפשר לקבוע מחיר ידני בדף ההזמנה.</p>' : ''}
+      ${rules.map(r => `<p class="msg warn">${U.esc(r[2])}</p>`).join('')}${rules.length ? '<p>ההזזה עוברת על כללי הימים. להזיז בכל זאת?</p>' : ''}`,
+      [{ label: rules.length ? 'להזיז בכל זאת' : 'הזזה', cls: rules.length ? 'danger' : 'pri', fn: apply }]);
   }
 
   function targetAt(x, y) {
@@ -172,15 +215,23 @@ const Board = (() => {
     });
     window.addEventListener('pointerup', e => {
       if (drag) { endDrag(true); return; }
-      if (press) { clearTimeout(press.timer); const id = press.id; press = null; if (!e.target.closest || e.target.closest('.bar')) App.go('booking-' + id); }
+      if (press) { clearTimeout(press.timer); const id = press.id, el = press.el; press = null; if (!e.target.closest || e.target.closest('.bar')) showPop(id, el); }
     });
     window.addEventListener('pointercancel', () => { if (press) clearTimeout(press.timer); press = null; if (drag) endDrag(false); });
     document.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
     root.addEventListener('contextmenu', e => { if (e.target.closest('.bar')) e.preventDefault(); });
 
     root.addEventListener('click', e => {
+      const pa = e.target.closest('[data-pop]');
+      if (pa) { popAction(pa.dataset.pop); return; }
+      const md = e.target.closest('[data-mday]');
+      if (md) { V.sel = md.dataset.mday; renderMonth(); return; }
       const b = e.target.closest('button');
       if (b) {
+        if (b.dataset.recent) { recentN += 10; const y = scrollY; render(); scrollTo(0, y); return; }
+        if (b.dataset.view) { V.view = b.dataset.view; if (V.view === 'board') V.start = V.sel || V.start; else { V.month = V.start.slice(0, 7); V.sel = V.start; } render(); return; }
+        if (b.dataset.mnav) { V.month = b.dataset.mnav === '0' ? U.today().slice(0, 7) : addMonth(V.month, +b.dataset.mnav); V.sel = b.dataset.mnav === '0' ? U.today() : V.month + '-01'; renderMonth(); return; }
+        if (b.dataset.newat) { const [u, d] = b.dataset.newat.split('|'); App.newBooking({ unit: +u, from: d, to: U.add(d, 1) }); return; }
         if (b.dataset.nav) { V.start = b.dataset.nav === '0' ? U.today() : U.add(V.start, +b.dataset.nav * V.days); render(); }
         else if (b.dataset.days) { V.days = +b.dataset.days; render(); }
         else if (b.dataset.new) App.go('booking-new');
@@ -191,12 +242,139 @@ const Board = (() => {
       const c = e.target.closest('.bc');
       if (c && !drag) App.newBooking({ unit: +c.dataset.u, from: c.dataset.d, to: U.add(c.dataset.d, 1) });
     });
-    root.addEventListener('keydown', e => { const bar = e.target.closest('.bar'); if (bar && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); App.go('booking-' + bar.dataset.bk); } });
+    root.addEventListener('keydown', e => { const bar = e.target.closest('.bar'); if (bar && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); showPop(bar.dataset.bk, bar); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && pop) { const el = pop.anchor; closePop(); if (el && el.isConnected) el.focus(); } });
+    document.addEventListener('pointerdown', e => { if (pop && !e.target.closest('.pop') && !e.target.closest('.bar') && !e.target.closest('dialog')) closePop(); });
     root.addEventListener('change', e => {
       if (e.target.id === 'b-start' && e.target.value) { V.start = e.target.value; render(); }
+      if (e.target.id === 'pop-st') { popStatus(e.target.value); return; }
       if (e.target.dataset.note) { const S = Store.state; const v = e.target.value.trim(); if (v) S.notes[e.target.dataset.note] = v; else delete S.notes[e.target.dataset.note]; Store.save(); U.toast('ההערה נשמרה', 'ok'); }
     });
   }
 
-  return { mount, render };
+  /* ---- quick popover on a booking (as EZGO's board): details, status, payment, check-in, cancel, guest card ---- */
+  let pop = null;
+  function closePop() { if (pop) { pop.el.remove(); pop = null; } }
+  function statusLegend() { return Object.entries(ST).filter(([k]) => k !== 'cancelled').map(([k, v]) => `<span><i class="sw st-${k}"></i> ${U.esc(v)}</span>`).join(''); }
+  function showPop(id, anchor) {
+    closePop();
+    const b = Store.get(id); if (!b) return;
+    if (b.kind === 'block') { App.go('booking-' + id); return; }
+    const t = Store.totals(b), gst = b.guestId && Store.guest(b.guestId);
+    const grp = b.groupId ? Store.group(b).filter(x => x.id !== b.id) : [];
+    const el = document.createElement('div');
+    el.className = 'pop'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'פרטי ההזמנה של ' + b.guest.name);
+    el.innerHTML = `<header><b>${U.esc(b.guest.name || 'ללא שם')}</b>${gst && gst.vip ? ' <span class="vipm">★</span>' : ''}<button class="x" data-pop="close" aria-label="סגירה">×</button></header>
+      ${gst && gst.blacklist ? `<p class="msg err">ברשימה השחורה${gst.blReason ? ': ' + U.esc(gst.blReason) : ''}</p>` : ''}
+      <dl>
+        <dt>טלפון</dt><dd dir="ltr">${b.guest.phone ? `<a href="tel:${U.esc(b.guest.phone.replace(/[^\d+]/g, ''))}">${U.esc(b.guest.phone)}</a>` : '—'}</dd>
+        <dt>יחידה</dt><dd>${b.unit ? 'יחידה ' + b.unit : 'בחניה'}${grp.length ? ` <small>+ ${grp.map(x => x.unit ? 'יחידה ' + x.unit : 'חניה').join(', ')} באותה הזמנה</small>` : ''}</dd>
+        <dt>תאריכים</dt><dd>${U.dayLabel(b.from)} ${U.esc(b.checkinTime || '')} עד ${U.dayLabel(b.to)} ${U.esc(b.checkoutTime || '')}</dd>
+        <dt>אורחים</dt><dd>${+b.adults || 0} מבוגרים${+b.children ? `, ${+b.children} ילדים` : ''}${+b.infants ? `, ${+b.infants} תינוקות` : ''}</dd>
+        <dt>מקור</dt><dd>${U.esc(Store.SOURCES[b.source].label)}${b.origin && b.origin !== Store.SOURCES[b.source].label ? ' · ' + U.esc(b.origin) : ''}</dd>
+        <dt>כסף</dt><dd>${b.kind === 'stay' && !b.unit && b.priceOverride == null ? '<small>בלי יחידה עדיין אין מחיר לינה</small> · ' : ''}סה״כ ${U.money(t.total)} · שולם ${U.money(t.paid)} · <b>יתרה ${U.money(t.balance)}</b></dd>
+        ${b.notes ? `<dt>הערות</dt><dd>${U.esc(b.notes)}</dd>` : ''}
+      </dl>
+      <label class="pst">סטטוס<select id="pop-st">${Object.entries(ST).map(([k, v]) => `<option value="${k}" ${k === b.status ? 'selected' : ''}>${U.esc(v)}</option>`).join('')}</select></label>
+      <div class="btns">
+        <button class="pri" data-pop="open">פתיחת ההזמנה</button>
+        <button data-pop="pay">תשלום</button>
+        ${b.kind !== 'block' && Store.waLink(b) ? `<a class="btn wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b))}">וואטסאפ</a><a class="btn wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b, Store.confirmText(b)))}">אישור בוואטסאפ</a>` : ''}
+        ${b.status === 'checkedin' ? '<button data-pop="checkout">צ׳ק אאוט</button>' : b.status !== 'checkedout' && b.status !== 'cancelled' ? '<button data-pop="checkin">צ׳ק אין</button>' : ''}
+        ${b.guestId ? '<button data-pop="client">כרטיס לקוח</button>' : ''}
+        ${b.status !== 'cancelled' ? '<button class="danger" data-pop="cancel">ביטול</button>' : ''}
+      </div>`;
+    document.body.appendChild(el);
+    const r = anchor.getBoundingClientRect(), w = Math.min(340, innerWidth - 16);
+    el.style.width = w + 'px';
+    const top = r.bottom + 6 + el.offsetHeight > innerHeight ? Math.max(8, r.top - el.offsetHeight - 6) : r.bottom + 6;
+    el.style.top = top + scrollY + 'px';
+    el.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + scrollX + 'px';
+    pop = { el, id, anchor };
+    el.querySelector('[data-pop="open"]').focus();
+    el.addEventListener('click', e => { const a = e.target.closest('[data-pop]'); if (a) popAction(a.dataset.pop); });
+    el.addEventListener('change', e => { if (e.target.id === 'pop-st') popStatus(e.target.value); });
+  }
+  function popStatus(st) {
+    const b = Store.get(pop.id); if (!b) return;
+    if (b.status === 'cancelled' && st !== 'cancelled' && b.unit && Store.conflicts(+b.unit, b.from, b.to, b.id).length) { U.toast('היחידה כבר תפוסה בתאריכים האלה, אי אפשר לשחזר', 'err'); showPop(b.id, pop.anchor); return; }
+    if (st === 'cancelled') return popAction('cancel');
+    const early = Store.checkStay(Object.assign({}, b, { status: st })).find(i => i[0] === 'err' && i[1] === 'early');
+    if (early) { U.toast(early[2], 'err'); render(); return; }
+    const was = b.status;
+    b.status = st; b.log.push({ at: U.now(), text: `סטטוס שונה מ״${ST[was]}״ ל״${ST[st]}״` });
+    Store.keep(b); Store.save(); render();
+    if (was === 'cancelled') { if (b.source === 'booking') Mock.beds24.updateBooking(b); else if (b.unit) Mock.beds24.pushCalendar(U.range(b.from, U.diff(b.from, b.to)).map(d => ({ unit: +b.unit, date: d, numAvail: 0 }))); }
+    U.toast(`${b.guest.name}: ${ST[st]}`, 'ok');
+  }
+  function popAction(a) {
+    if (!pop) return;
+    const id = pop.id, b = Store.get(id);
+    if (a === 'close') { closePop(); return; }
+    if (a === 'open') { closePop(); App.go('booking-' + id); return; }
+    if (a === 'pay') { closePop(); App.go('pay-' + id); return; }
+    if (a === 'client') { closePop(); App.go('guest-' + b.guestId); return; }
+    if (a === 'checkin' || a === 'checkout') { popStatus(a === 'checkin' ? 'checkedin' : 'checkedout'); return; }
+    if (a === 'cancel') {
+      closePop();
+      App.dialog('ביטול ההזמנה', `<p>לבטל את ההזמנה של <b>${U.esc(b.guest.name)}</b> (${U.dm(b.from)}–${U.dm(b.to)})? היחידה תתפנה למכירה.</p>`, [{ label: 'ביטול ההזמנה', cls: 'danger', fn: () => {
+        b.status = 'cancelled'; b.log.push({ at: U.now(), text: 'ההזמנה בוטלה מהלוח' }); Store.keep(b); Store.save(); render();
+        if (b.source === 'booking') Mock.beds24.updateBooking(b); else if (b.unit) Mock.beds24.pushCalendar(U.range(b.from, U.diff(b.from, b.to)).map(d => ({ unit: +b.unit, date: d, numAvail: 1 })));
+        U.toast('ההזמנה בוטלה והיחידה התפנתה', 'ok'); return true;
+      } }]);
+    }
+  }
+
+  /* ---- month calendar (as EZGO): free units per day, holidays, and a side panel for the chosen day ---- */
+  const addMonth = (ym, n) => { let [y, m] = ym.split('-').map(Number); m += n; while (m > 12) { m -= 12; y++; } while (m < 1) { m += 12; y--; } return `${y}-${String(m).padStart(2, '0')}`; };
+  const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+  function freeOn(d) { return Store.UNITS.filter(u => Store.avail(u.id, d).n > 0).length; }
+  function renderMonth() {
+    const first = V.month + '-01', t = U.today();
+    const start = U.add(first, -U.dow(first));
+    const n = Math.ceil((U.dow(first) + U.diff(first, addMonth(V.month, 1) + '-01')) / 7) * 7;
+    const days = U.range(start, n);
+    if (!V.sel || V.sel.slice(0, 7) !== V.month) V.sel = t.slice(0, 7) === V.month ? t : first;
+    const [y, m] = V.month.split('-').map(Number);
+    root.innerHTML = `
+      <div class="ph"><h1>לוח תפוסה · חודש</h1><p>בכל יום: כמה יחידות פנויות. לחיצה על יום מציגה את כל היחידות שלו.</p></div>
+      <div class="toolbar">
+        <button class="pri" data-mnav="0">היום</button>
+        <div class="nav"><button data-mnav="-1">חודש קודם</button><b class="mtitle">${MONTHS[m - 1]} ${y}</b><button data-mnav="1">חודש הבא</button></div>
+        <div class="seg" role="group" aria-label="טווח"><button data-view="board">לוח שבועי</button><button class="on" data-view="month">חודש</button></div>
+        <button class="save" data-new="1">+ הזמנה חדשה</button>
+      </div>
+      <div class="month">
+        <div class="mgrid" role="grid" aria-label="${MONTHS[m - 1]} ${y}">
+          ${U.DAYS_SHORT.map(d => `<div class="mh" role="columnheader">${d}</div>`).join('')}
+          ${days.map(d => {
+            const out = d.slice(0, 7) !== V.month, f = freeOn(d), h = U.holiday(d);
+            const arr = Store.state.bookings.filter(b => Store.active(b) && b.kind === 'stay' && b.from === d).length;
+            return `<button class="md${out ? ' out' : ''}${d === t ? ' today' : ''}${d === V.sel ? ' sel' : ''}${f === 0 ? ' full' : f <= 2 ? ' low' : ''}${U.dow(d) >= 5 ? ' we' : ''}" data-mday="${d}" role="gridcell" aria-label="${U.dayLabel(d)}: ${f} פנויות">
+              <span class="dn">${+d.slice(8)}</span>${h ? `<small class="hol">${U.esc(h)}</small>` : ''}
+              <span class="fr">${f === 0 ? 'מלא' : `${f} פנויות`}</span>${arr ? `<small class="arr">${arr} כניסות</small>` : ''}</button>`;
+          }).join('')}
+        </div>
+        <aside class="mside card">${dayPanel(V.sel)}</aside>
+      </div>
+      <div class="legend"><span><i class="sw fr-ok"></i> יש פנויות</span><span><i class="sw fr-low"></i> 1–2 פנויות</span><span><i class="sw fr-full"></i> מלא</span></div>`;
+  }
+  function dayPanel(d) {
+    const s = Store.dayStats(d), bs = Store.state.bookings.filter(b => Store.active(b) && b.kind !== 'block');
+    const arrivals = bs.filter(b => b.kind === 'stay' && b.from === d), departures = bs.filter(b => b.kind === 'stay' && b.to === d);
+    const meals = bs.filter(b => b.kind === 'meal' && b.from === d);
+    return `<h2>${U.dayLabel(d)}${U.holiday(d) ? ' · ' + U.esc(U.holiday(d)) : ''}</h2>
+      <p class="muted">תפוסה ${s.occ}/7 (${s.pct}%) · ${s.people} אנשים במתחם${Store.state.notes[d] ? ` · ${U.esc(Store.state.notes[d])}` : ''}</p>
+      <ul class="dunits">${Store.UNITS.map(u => {
+        const o = Store.occupant(u.id, d), a = Store.avail(u.id, d);
+        if (o && o.kind === 'block') return `<li class="blk"><b>${U.esc(u.name)}</b><span>חסום: ${U.esc(o.guest.name)}</span></li>`;
+        if (o) return `<li><b>${U.esc(u.name)}</b><button class="bar chip s-${o.source} st-${o.status}" data-bk="${o.id}"><span>${U.esc(o.guest.name)} · ${U.dm(o.from)}–${U.dm(o.to)}</span></button><small class="stp st-${o.status}">${U.esc(ST[o.status])}</small></li>`;
+        return `<li class="free"><b>${U.esc(u.name)}</b><span>${a.state === 'closed' ? 'סגורה למכירה' : 'פנויה'}</span><button class="sm" data-newat="${u.id}|${d}">+ הזמנה</button></li>`;
+      }).join('')}</ul>
+      ${arrivals.length ? `<h3>כניסות</h3><ul class="dl">${arrivals.map(b => `<li><a href="#booking-${b.id}">${U.esc(b.guest.name)}</a> · יחידה ${b.unit || '?'} · ${U.esc(b.checkinTime || '')}</li>`).join('')}</ul>` : ''}
+      ${departures.length ? `<h3>יציאות</h3><ul class="dl">${departures.map(b => `<li><a href="#booking-${b.id}">${U.esc(b.guest.name)}</a> · יחידה ${b.unit || '?'} · ${U.esc(b.checkoutTime || '')}</li>`).join('')}</ul>` : ''}
+      ${meals.length ? `<h3>ללא לינה</h3><ul class="dl">${meals.map(b => `<li><a href="#booking-${b.id}">${U.esc(b.guest.name)}</a> · ${(+b.adults || 0) + (+b.children || 0)} אנשים</li>`).join('')}</ul>` : ''}`;
+  }
+
+  return { mount, render, moveTo };
 })();

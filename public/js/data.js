@@ -1,19 +1,16 @@
-/* Sample data + domain logic. Everything here is fake.
-   In stage 2 this state moves to Cloudflare D1 behind a Worker API; the
-   function names below are the contract the screens rely on. */
+/* Sample data + the screens' data store. Everything here is fake.
+   Prices, rules, availability and totals come from core.js (shared with the server).
+   Two modes:
+   - browser-only (the preview): data lives in this browser (localStorage);
+   - server (wrangler pages dev / Cloudflare): data lives in D1. Every save()
+     sends only what changed to /api/sync; the server checks it (double
+     bookings, capacity) and refuses bad changes. */
 const Store = (() => {
+  const token = () => Array.from({ length: 3 }, () => Math.random().toString(36).slice(2, 9)).join('');
   const KEY = 'shavit-demo-v1';
-  const phoneKey = p => { const d = String(p || '').replace(/\D/g, ''); return d.length < 7 ? '' : d.replace(/^0/, '972'); };
-
-  const UNITS = [
-    { id: 1, name: 'יחידה 1', type: 'חדר שינה + סלון', base: 2, max: 6 },
-    { id: 2, name: 'יחידה 2', type: 'חדר שינה + סלון', base: 2, max: 6 },
-    { id: 3, name: 'יחידה 3', type: 'חדר שינה + סלון', base: 2, max: 6 },
-    { id: 4, name: 'יחידה 4', type: 'חדר שינה + סלון', base: 2, max: 6 },
-    { id: 5, name: 'יחידה 5', type: 'שני חדרי שינה', base: 4, max: 7 },
-    { id: 6, name: 'יחידה 6', type: 'דאבל', base: 2, max: 2 },
-    { id: 7, name: 'יחידה 7', type: 'חדר פשוט', base: 2, max: 2 },
-  ];
+  const Core = ShavitCore;
+  const phoneKey = Core.phoneKey;
+  const UNITS = Core.UNITS;
   const WHOLE = { id: 0, name: 'כל המתחם', type: 'נסגר כשיש הזמנה ביחידה' };
 
   const SOURCES = {
@@ -58,6 +55,12 @@ const Store = (() => {
     return { id, name, from, to, prices, extra: { direct: extra, booking: Math.round(extra * 1.2) } };
   }
 
+  // Fields added from B-On / EZGO: times, infants, discount, VAT exemption, language and terms,
+  // origin, agent, car, notes for the guest vs internal, files, linked units, cards, payment requests, charges.
+  const EXTRA = () => ({ checkinTime: '15:00', checkoutTime: '11:00', infants: 0, discount: 0, discountType: 'sum', vatExempt: false, lang: 'he', terms: null,
+    origin: '', agent: '', car: '', custNotes: '', files: [], groupId: null, voucher: '', cards: [], requests: [], charges: [] });
+  const ORIGIN_OF = { booking: 'בוקינג', bot: 'וואטסאפ', phone: 'טלפון' };
+
   function seed() {
     const t = U.today();
     const d = n => U.add(t, n);
@@ -66,9 +69,9 @@ const Store = (() => {
       id: U.uid('b'), unit: null, kind: 'stay', source: 'phone', status: 'confirmed',
       guest: g('', ''), adults: 2, children: 0, notes: '', priceOverride: null, depositPct: 30,
       addons: { breakfast: { on: false, adults: 2, children: 0, days: 1 }, dinner: { on: false, adults: 2, children: 0, days: 1 } },
-      payments: [], card: null, invoices: [], signature: null,
+      payments: [], card: null, invoices: [], signature: null, ...EXTRA(),
       reminders: { confirm: true, deposit: true, arrival: true, checkin: true, review: false },
-      log: [{ at: U.now(), text: 'נוצרה (נתוני דוגמה)' }], extRef: null,
+      log: [{ at: U.now(), text: 'נוצרה (נתוני דוגמה)' }], extRef: null, payToken: token(), createdAt: new Date(Date.now() - 3 * 864e5).toISOString(),
     }, o);
     const bookings = [
       B({ unit: 1, from: d(0), to: d(1), source: 'bot', guest: g('משפחת כהן', '050-1234567'), adults: 2, children: 3, payments: [{ amount: 400, at: U.now(), method: 'אשראי', ref: 'ZC-90211' }] }),
@@ -119,11 +122,14 @@ const Store = (() => {
     }
     // A cancelled past booking and a guest who is on the blacklist.
     bookings.push(B({ unit: 2, from: d(-40), to: d(-38), source: 'phone', status: 'cancelled', guest: g('רועי ב.', '050-6660666'), notes: 'ביטל יום לפני, לא שילם' }));
+    // (make room for it: the generated sample stays could overlap this date)
+    for (let i = bookings.length - 1; i >= 0; i--) { const x = bookings[i]; if (x.unit === 7 && x.status !== 'cancelled' && x.from < d(-74) && d(-75) < x.to) bookings.splice(i, 1); }
     bookings.push(B({ unit: 7, from: d(-75), to: d(-74), source: 'bot', guest: g('רועי ב.', '050-6660666'), _paidFull: true, notes: 'רעש עד מאוחר, תלונות של שכנים' }));
     const notes = { [d(0)]: 'להזמין גז לפני שבת', [d(1)]: 'אורחי יחידה 3 מגיעים מאוחר', [d(2)]: 'טכנאי מזגן ביחידה 4 בבוקר', [d(4)]: 'לקנות פירות לסלסלות', [d(5)]: 'לבדוק את הג׳קוזי ביחידה 7' };
     const periods = [
-      makePeriod('p1', 'מחירון בסיס 2026–2027', '2026-01-01', '2027-12-31', 1, 150),
+      Object.assign(makePeriod('p1', 'מחירון בסיס 2026–2027', '2026-01-01', '2027-12-31', 1, 150), { minNights: [1, 1, 2], los: [{ nights: 3, pct: 10 }] }),
       makePeriod('p2', 'חנוכה', '2026-12-05', '2026-12-12', 1.15, 180),
+      Object.assign(makePeriod('p3', 'פסח 2027', '2027-04-21', '2027-04-28', 1.25, 200), { minNights: [2, 2, 2], bookingPct: 18 }),
     ];
     // A few sample rule/price overrides so the grid shows each state.
     const rules = {};
@@ -133,6 +139,27 @@ const Store = (() => {
     rules[`1|${d(6)}`] = { ctd: true };
     rules[`5|${d(10)}`] = { closed: true };
     for (const b of bookings) b.addons = toLines(b.addons);
+    // Statuses as on a real day: past stays checked out, today's stays checked in, some future ones waiting.
+    let k = 0;
+    for (const b of bookings) {
+      if (b.kind === 'block') { b.origin = ''; continue; }
+      k++;
+      if (!b.origin) b.origin = b.source === 'phone' && k % 4 === 0 ? ['אורח חוזר', 'המלצה', 'אתר הבית', 'פייסבוק'][k % 16 / 4 | 0] : ORIGIN_OF[b.source];
+      if (/^[A-Za-z]/.test(b.guest.name)) { b.lang = ['en', 'en', 'ru'][k % 3]; b.vatExempt = k % 2 === 0; }
+      if (b.status === 'cancelled') continue;
+      if (b.to <= t) b.status = 'checkedout';
+      else if (b.from < t) b.status = 'checkedin';
+      else if (b.from > d(1) && b.source !== 'booking' && k % 5 === 0) b.status = 'pending';
+    }
+    // Linked units: one family took two units together.
+    const grp = U.uid('grp');
+    for (const [unit, adults, children] of [[3, 2, 2], [4, 2, 3]]) bookings.push(B({ unit, from: d(4), to: d(6), source: 'phone', origin: 'המלצה', groupId: grp, guest: g('משפחות שגיא ובר', '052-4441188'), adults, children, depositPct: 50, addons: [], car: '12-345-67', custNotes: 'מגיעים עם כלב קטן, אושר', notes: 'משפחה מורחבת, לשים את היחידות קרובות' }));
+    // A saved card and an open payment request on one booking, so the payment screen shows each part.
+    const ab = bookings.find(b => b.guest.name === 'משפחת אברהם');
+    if (ab) {
+      ab.cards = [{ id: U.uid('c'), token: 'tok_SAMPLE' + Math.random().toString(36).slice(2, 8), last4: '4242', exp: '0828', holder: 'משה אברהם', idNo: '', brand: 'Visa', at: U.now() }];
+      ab.requests = [{ id: U.uid('r'), kind: 'pay', at: U.now(), amount: 800, maxPayments: 3, doctype: 'invrec', channel: 'whatsapp', to: ab.guest.phone, name: ab.guest.name, description: 'יתרה להזמנה', status: 'open' }];
+    }
     // Guest cards, one per phone number.
     const guests = [];
     for (const b of bookings) {
@@ -146,98 +173,103 @@ const Store = (() => {
     if (roi) Object.assign(roi, { blacklist: true, blReason: 'ביטול ברגע האחרון בלי תשלום, ורעש עד מאוחר בביקור הקודם', notes: 'לא לקבל בלי מקדמה מלאה' });
     const cohen = guests.find(x => x.name === 'משפחת כהן');
     if (cohen) Object.assign(cohen, { vip: true, notes: 'אוהבים את יחידה 1. ילד עם אלרגיה לבוטנים.' });
-    return { v: 3, guests, addonCatalog: U.clone(DEFAULT_ADDONS), bookings, notes, periods, rules, ov, wholeClosed: {}, settings: { payProvider: 'zcredit', depositPct: 30 }, apiLog: [] };
+    return { v: 5, guests, addonCatalog: U.clone(DEFAULT_ADDONS), bookings, notes, periods, rules, ov, wholeClosed: {}, settings: { payProvider: 'zcredit', depositPct: 30, vatPct: 18, checkinTime: '15:00', checkoutTime: '11:00' }, apiLog: [] };
   }
 
   let S;
   function load() {
-    try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S.v === 3) return; } } catch (e) { /* storage off */ }
+    try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S.v === 5) { for (const b of S.bookings) if (!b.rates) freeze(b); Core.numberBookings(S); return; } } } catch (e) { /* storage off */ }
     S = seed(); finishSeed(); // older demo data is replaced, it was all sample data anyway
   }
   // Past sample bookings are marked fully paid (needs prices, so runs after S exists).
   function finishSeed() {
+    for (const b of S.bookings) freeze(b);
+    Core.numberBookings(S);
     for (const b of S.bookings) if (b._paidFull) { delete b._paidFull; const t = totals(b); b.payments = [{ amount: t.total, at: U.dmy(b.from), method: b.source === 'booking' ? 'בוקינג' : 'אשראי', ref: '' }]; }
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage off */ } }
-  function reset() { S = seed(); finishSeed(); save(); }
+  function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage off */ } }
+  function save() { Core.numberBookings(S); saveLocal(); if (remote) schedulePush(); }
+  function reset() {
+    S = seed(); finishSeed(); saveLocal();
+    if (remote) return api('POST', '/api/import', { state: S, force: true }).then(refresh);
+  }
 
-  /* ---------- prices & rules ---------- */
-  const dayType = date => { const w = U.dow(date); return w === 4 ? 1 : w === 5 ? 2 : 0; };
-  function period(date) {
-    let p = null;
-    for (const x of S.periods) if (date >= x.from && date <= x.to) p = x; // later periods win
-    return p;
+  /* ---------- server mode ---------- */
+  let remote = false, synced = null, pushTimer = null, pushing = Promise.resolve();
+  async function api(method, url, body) {
+    const r = await fetch(url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    let data = null;
+    try { data = await r.json(); } catch (e) { /* not json */ }
+    if (!r.ok) { const err = new Error((data && data.error) || `שגיאת שרת ${r.status}`); err.status = r.status; err.data = data; throw err; }
+    return data;
   }
-  function basePrice(plan, unit, date) {
-    if (unit === 0) return UNITS.reduce((s, u) => s + price(plan, u.id, date), 0);
-    const p = period(date);
-    return p ? p.prices[unit][plan][dayType(date)] : 0;
+  // A snapshot of each piece of state as JSON text, to send only what changed.
+  function snap(st) {
+    const m = (list, k = 'id') => Object.fromEntries((list || []).map(x => [x[k], JSON.stringify(x)]));
+    const kv = o => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, JSON.stringify(v)]));
+    return { bookings: m(st.bookings), guests: m(st.guests), notes: kv(st.notes), rules: kv(st.rules), ovd: kv(st.ov.direct), ovb: kv(st.ov.booking),
+      periods: JSON.stringify(st.periods), settings: JSON.stringify(st.settings), addonCatalog: JSON.stringify(st.addonCatalog), wholeClosed: JSON.stringify(st.wholeClosed || {}), apiLog: st.apiLog.length };
   }
-  function price(plan, unit, date) {
-    const o = S.ov[plan][`${unit}|${date}`];
-    return o && o.price != null ? o.price : basePrice(plan, unit, date);
+  function changes(a, b) {
+    const d = (x, y) => { const set = {}; for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) if (x[k] !== y[k]) set[k] = y[k] == null ? null : JSON.parse(y[k]); return set; };
+    const c = {};
+    for (const k of ['bookings', 'guests', 'notes', 'rules']) { const v = d(a[k], b[k]); if (Object.keys(v).length) c[k] = v; }
+    const ovd = d(a.ovd, b.ovd), ovb = d(a.ovb, b.ovb);
+    if (Object.keys(ovd).length || Object.keys(ovb).length) c.ov = { direct: ovd, booking: ovb };
+    for (const k of ['periods', 'settings', 'addonCatalog', 'wholeClosed']) if (a[k] !== b[k]) c[k] = JSON.parse(b[k]);
+    if (b.apiLog === 0 && a.apiLog > 0) c.clearApiLog = true;
+    return c;
   }
-  function extra(plan, unit, date) {
-    const o = S.ov[plan][`${unit}|${date}`];
-    if (o && o.extra != null) return o.extra;
-    const p = period(date); return p ? p.extra[plan] : 0;
-  }
-  const rule = (unit, date) => S.rules[`${unit}|${date}`] || {};
-
-  /* ---------- occupancy ---------- */
-  const active = b => b.status !== 'cancelled';
-  const covers = (b, date) => b.from <= date && date < b.to;
-  function occupant(unit, date) {
-    return S.bookings.find(b => active(b) && b.unit === unit && (b.kind === 'stay' || b.kind === 'block') && covers(b, date));
-  }
-  function conflicts(unit, from, to, exceptId) {
-    return S.bookings.filter(b => active(b) && b.id !== exceptId && b.unit === unit && (b.kind === 'stay' || b.kind === 'block') && b.from < to && from < b.to);
-  }
-  // 1 free, 0 booked, 0 closed. Returns {n, state:'free'|'booked'|'closed'}
-  function avail(unit, date, r) {
-    if (unit === 0) {
-      const anyTaken = UNITS.some(u => avail(u.id, date).n === 0);
-      return { n: anyTaken || r.closed ? 0 : 1, state: anyTaken || r.closed ? 'closed' : 'free', auto: anyTaken };
+  function schedulePush() { clearTimeout(pushTimer); pushTimer = setTimeout(() => { pushing = pushing.then(push); }, 250); }
+  async function push() {
+    if (!remote || !synced) return;
+    const now = snap(S), c = changes(synced, now);
+    if (!Object.keys(c).length) return;
+    let resync = false;
+    try {
+      const r = await api('POST', '/api/sync', c);
+      synced = now;
+      if (r && r.warnings && r.warnings.length) U.toast(r.warnings[0], '');
+      // The server refused only the bad bookings and saved everything else.
+      if (r && r.rejected && r.rejected.length) { U.toast(`השרת לא שמר את ${r.rejected[0].guest || 'ההזמנה'}: ${r.rejected[0].error}`, 'err'); resync = true; }
+      if (r && r.adjusted && r.adjusted.length) { U.toast('הזמנה מהערוץ נכנסה על יחידה תפוסה ומחכה בחניה', 'err'); resync = true; }
+    } catch (e) {
+      U.toast('השמירה בשרת נכשלה: ' + e.message, 'err');
+      resync = true;
     }
-    const o = occupant(unit, date);
-    if (o && o.kind === 'block') return { n: 0, state: 'closed', block: true };
-    if (o) return { n: 0, state: 'booked' };
-    if ((r || rule(unit, date)).closed) return { n: 0, state: 'closed' };
-    return { n: 1, state: 'free' };
+    if (!resync) return;
+    // Changes made while this save was on its way are sent before reloading, so nothing is lost.
+    if (Object.keys(changes(now, snap(S))).length) await push();
+    await refresh();
+    if (window.App) App.refresh();
   }
-  function dayStats(date) {
-    let occ = 0, people = 0;
-    for (const u of UNITS) {
-      const o = occupant(u.id, date);
-      if (o && o.kind === 'stay') { occ++; people += (+o.adults || 0) + (+o.children || 0); }
-    }
-    return { occ, people, pct: Math.round(occ / UNITS.length * 100) };
+  async function refresh() {
+    const st = await api('GET', '/api/state');
+    S = Object.assign({ v: 5, apiLog: [] }, st.state);
+    synced = snap(S);
+    if (Core.numberBookings(S)) save(); else saveLocal(); // bookings that arrived without a number get one
+    return true;
   }
+  // Called once at start-up: if our server answers, switch to server mode.
+  async function connect() {
+    try {
+      const h = await api('GET', '/api/health');
+      if (!h || h.app !== 'shavit-calendar') return false;
+      remote = true;
+      if (h.empty) await api('POST', '/api/import', { state: S }); // first run: load the sample data into D1
+      await refresh();
+      return true;
+    } catch (e) { remote = false; return false; }
+  }
+  // Pull fresh data from the server (e.g. a booking that came from Booking.com).
+  async function pull() { if (!remote) return false; clearTimeout(pushTimer); pushing = pushing.then(push); await pushing; const before = JSON.stringify(snap(S)); await refresh(); return JSON.stringify(snap(S)) !== before; }
 
-  /* ---------- booking money ---------- */
-  const plan = b => b.source === 'booking' ? 'booking' : 'direct';
-  function nights(b) {
-    if (b.kind !== 'stay' || !b.unit || b.to <= b.from) return [];
-    const u = UNITS.find(x => x.id === +b.unit);
-    const extraPeople = Math.max(0, (+b.adults || 0) + (+b.children || 0) - u.base);
-    return U.range(b.from, U.diff(b.from, b.to)).map(date => {
-      const p = price(plan(b), +b.unit, date), e = extra(plan(b), +b.unit, date) * extraPeople;
-      return { date, price: p, extra: e, total: p + e };
-    });
-  }
-  function totals(b) {
-    const lodgingCalc = nights(b).reduce((s, n) => s + n.total, 0);
-    const lodging = b.kind !== 'stay' ? 0 : (b.priceOverride != null && b.priceOverride !== '' ? +b.priceOverride : lodgingCalc);
-    const addons = {};
-    let addonSum = 0;
-    for (const x of b.addons) { const v = lineTotal(x); addons[x.lid] = v; addonSum += v; }
-    const total = lodging + addonSum;
-    const deposit = Math.round(total * (+b.depositPct || 0) / 100);
-    const paid = b.payments.reduce((s, p) => s + (+p.amount || 0), 0);
-    return { lodgingCalc, lodging, addons, addonSum, total, deposit, paid, balance: total - paid, depositDue: Math.max(0, deposit - paid) };
-  }
-
-  const lineTotal = x => x.mode === 'item' ? (+x.qty || 0) * (+x.price || 0) : ((+x.adults || 0) * (+x.adult || 0) + (+x.children || 0) * (+x.child || 0)) * (+x.days || 0);
+  /* ---------- prices, rules, occupancy, money: see core.js ---------- */
+  const C = Core.make(() => S);
+  const { freeze, price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats, nights, totals, plan, active, covers, checkStay, quote, channelDay, group } = C;
+  // Every saved card of a booking: the guarantee card and cards saved on the payment screen.
+  const cards = b => [...(b.card ? [Object.assign({ id: 'guar', guarantee: true }, b.card)] : []), ...(b.cards || [])];
+  const lineTotal = Core.lineTotal;
   const catalog = () => S.addonCatalog;
   const hasAddon = (b, id) => b.addons.some(x => x.addonId === id);
 
@@ -256,11 +288,22 @@ const Store = (() => {
   }
 
   function upsert(b) {
+    freeze(b); // keep the prices the booking was made with
     const i = S.bookings.findIndex(x => x.id === b.id);
     if (i >= 0) S.bookings[i] = b; else S.bookings.push(b);
     save();
   }
   const get = id => S.bookings.find(b => b.id === id);
+  // A plain WhatsApp link to the guest (wa.me): opens the owner's own WhatsApp with the chat, and
+  // optionally a ready text that the owner sends by hand. No API and nothing is sent by the system.
+  function waLink(b, text) {
+    const n = phoneKey(b && b.guest && b.guest.phone);
+    return n ? `https://wa.me/${n}${text ? '?text=' + encodeURIComponent(text) : ''}` : '';
+  }
+  const confirmText = b => { const m = Core.messages(b, totals(b), payUrl(b), hasAddon(b, 'breakfast')).find(x => x.k === 'confirm'); return m ? m.text : ''; };
+  // A screen may hold a booking object while fresh data replaces the whole state (server pull).
+  // Before saving, put that object back in the state so its changes are not lost.
+  function keep(b) { if (!b || !b.id) return b; const i = S.bookings.findIndex(x => x.id === b.id); if (i >= 0 && S.bookings[i] !== b) S.bookings[i] = b; return b; }
   function remove(id) { S.bookings = S.bookings.filter(b => b.id !== id); save(); }
   function blank(o = {}) {
     const t = U.today();
@@ -271,15 +314,19 @@ const Store = (() => {
       addons: [],
       payments: [], card: null, cardRequest: null, invoices: [], signature: null,
       reminders: { confirm: true, deposit: true, arrival: true, checkin: true, review: false },
-      log: [], extRef: null, isNew: true,
-    }, o);
+      log: [], extRef: null, isNew: true, payToken: token(), createdAt: new Date().toISOString(),
+    }, EXTRA(), { checkinTime: S.settings.checkinTime || '15:00', checkoutTime: S.settings.checkoutTime || '11:00', origin: 'טלפון' }, o);
   }
+  // The permanent payment link for a booking. In server mode it is our own
+  // /pay/<token> page, which makes a fresh provider payment page on every open.
+  const payUrl = (b, kind = 'deposit') => remote ? `${location.origin}/pay/${b.payToken}?k=${kind}` : `https://pay.shavit.example/pay/${b.payToken || b.id}?k=${kind}`;
 
   load();
 
   return {
-    UNITS, WHOLE, SOURCES, addonLine, lineTotal, catalog, hasAddon, guest, findGuest, guestBookings, linkGuest, phoneKey, get state() { return S; }, save, reset,
-    price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats,
-    nights, totals, plan, upsert, get, remove, blank, active, covers,
+    UNITS, WHOLE, SOURCES, addonLine, lineTotal, catalog, hasAddon, guest, findGuest, guestBookings, linkGuest, phoneKey, get state() { return S; }, save, saveLocal, reset,
+    price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats, checkStay, quote, channelDay,
+    freeze, nights, totals, plan, upsert, get, waLink, confirmText, keep, remove, blank, active, covers, payUrl, group, cards, EXTRA, STATUSES: Core.STATUSES, ORIGINS: Core.ORIGINS,
+    connect, pull, api, get remote() { return remote; },
   };
 })();
