@@ -1,0 +1,10 @@
+# Cloudflare Pages project (stage 1: static screens only, no backend yet)
+name = "shavit-calendar"
+pages_build_output_dir = "public"
+compatibility_date = "2026-12-01"
+
+# Stage 2 will add D1 and Pages Functions (/functions/api/*):
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "shavit"
+# database_id = "<to be created>"

@@ -1,0 +1,201 @@
+/* Screen 2: occupancy board (units x days), with drag & drop and a parking strip. */
+const Board = (() => {
+  const V = { start: U.today(), days: 7 };
+  let root, drag = null, press = null;
+
+  const label = b => b.kind === 'block' ? U.esc(b.guest.name || 'חסום') :
+    `${U.esc(b.guest.name || 'ללא שם')} · ${+b.children ? `${+b.adults}+${+b.children}` : +b.adults}`;
+  const icon = b => b.kind === 'block' ? '' : `<i class="src s-${b.source}" title="${Store.SOURCES[b.source].label}">${Store.SOURCES[b.source].icon}</i>`;
+
+  function bars(unit, days) {
+    const first = days[0], n = days.length;
+    return Store.state.bookings.filter(b => Store.active(b) && b.unit === unit && (b.kind === 'stay' || b.kind === 'block')).map(b => {
+      const s = Math.max(U.diff(first, b.from), 0), e = Math.min(U.diff(first, b.to), n);
+      if (e <= s) return '';
+      const cutS = b.from < first, cutE = U.diff(first, b.to) > n;
+      return `<div class="bar k-${b.kind} s-${b.source}${b.status === 'pending' ? ' pend' : ''}${cutS ? ' cs' : ''}${cutE ? ' ce' : ''}" data-bk="${b.id}" style="grid-column:${s + 2}/${e + 2}" tabindex="0" role="button" title="${U.esc(b.guest.name)} · ${U.dm(b.from)}–${U.dm(b.to)}" aria-label="${b.kind === 'block' ? 'חסימה' : 'הזמנה'} ${U.esc(b.guest.name)} ${U.dm(b.from)} עד ${U.dm(b.to)}">${icon(b)}<span>${label(b)}</span></div>`;
+    }).join('');
+  }
+
+  function render() {
+    const days = U.range(V.start, V.days), t = U.today();
+    const S = Store.state;
+    const cols = `style="--n:${V.days}"`;
+    const head = days.map((d, i) => {
+      const h = U.holiday(d);
+      return `<div class="bh${d === t ? ' today' : ''}${U.dow(d) >= 5 ? ' we' : ''}" style="grid-column:${i + 2}"><b>${V.days > 7 ? U.DAYS_SHORT[U.dow(d)] + ' ' + U.dm(d) : U.dayLabel(d)}</b>${d === t || h ? `<small>${[d === t ? 'היום' : '', h].filter(Boolean).join(' · ')}</small>` : ''}</div>`;
+    }).join('');
+    const cells = (u) => days.map((d, i) => `<div class="bc${d === t ? ' today' : ''}" data-u="${u}" data-d="${d}" style="grid-column:${i + 2}"></div>`).join('');
+    const unitRows = Store.UNITS.map(u => `<div class="brow" ${cols}><div class="lab"><b>${U.esc(u.name)}</b><small>${U.esc(u.type)}</small></div>${cells(u.id)}${bars(u.id, days)}</div>`).join('');
+    const meals = days.map((d, i) => {
+      const list = S.bookings.filter(b => Store.active(b) && b.kind === 'meal' && b.from === d);
+      return `<div class="mc${d === t ? ' today' : ''}" style="grid-column:${i + 2}">${list.map(b => `<button class="meal" data-open="${b.id}">${mealText(b)}</button>`).join('')}</div>`;
+    }).join('');
+    const stats = days.map(d => Store.dayStats(d));
+    const occ = stats.map((s, i) => `<div class="st${days[i] === t ? ' today' : ''}" style="grid-column:${i + 2}"><b>${s.occ}/7</b><span>${V.days > 7 ? '' : ' · '}${s.pct}%</span></div>`).join('');
+    const ppl = stats.map((s, i) => `<div class="st ppl${days[i] === t ? ' today' : ''}" style="grid-column:${i + 2}">${s.people}</div>`).join('');
+    const notes = days.map((d, i) => `<div class="nt${d === t ? ' today' : ''}" style="grid-column:${i + 2}"><textarea data-note="${d}" aria-label="הערות ${U.dayLabel(d)}" placeholder="+">${U.esc(S.notes[d] || '')}</textarea></div>`).join('');
+    const parked = S.bookings.filter(b => Store.active(b) && b.kind === 'stay' && !b.unit);
+
+    root.innerHTML = `
+      <div class="ph"><h1>לוח תפוסה</h1><p>כל היחידות לפי ימים. כל השמות וההזמנות לדוגמה.</p></div>
+      <div class="toolbar">
+        <button class="pri" data-nav="0">היום</button>
+        <div class="nav">
+          <button data-nav="-1">${V.days > 7 ? 'חודש קודם' : 'שבוע קודם'}</button>
+          <label class="range"><span>${U.DAYS[U.dow(days[0])]} ${U.dm(days[0])} עד ${U.DAYS[U.dow(days.at(-1))]} ${U.dmy(days.at(-1))}</span><input type="date" id="b-start" value="${V.start}" aria-label="מתאריך"></label>
+          <button data-nav="1">${V.days > 7 ? 'חודש הבא' : 'שבוע הבא'}</button>
+        </div>
+        <div class="seg" role="group" aria-label="טווח">
+          <button data-days="7" class="${V.days === 7 ? 'on' : ''}">7 ימים</button>
+          <button data-days="31" class="${V.days === 31 ? 'on' : ''}">31 ימים</button>
+        </div>
+        <button class="save" data-new="1">+ הזמנה חדשה</button>
+      </div>
+      <div class="park" data-park="1">
+        <b>הזמנה חונה</b>
+        <div class="pchips">${parked.length ? parked.map(b => `<div class="bar chip s-${b.source}" data-bk="${b.id}" tabindex="0" role="button">${icon(b)}<span>${label(b)} · ${U.dm(b.from)} עד ${U.dm(b.to)}</span></div>`).join('') : '<span class="muted">אין הזמנות בחניה</span>'}</div>
+        <span class="hint">גוררים לכאן הזמנה בזמן החלפת חדרים, ואחר כך גוררים אותה ליחידה שהתפנתה</span>
+      </div>
+      <div class="scroll bwrap" id="bwrap"><div class="board ${V.days > 7 ? 'wide' : ''}">
+        <div class="brow head" ${cols}><div class="lab">יחידה</div>${head}</div>
+        ${unitRows}
+        <div class="brow meals" ${cols}><div class="lab"><b>ללא לינה</b><button class="plus" data-meal="1" aria-label="הזמנת ארוחות בלי לינה">+</button></div>${meals}</div>
+        <div class="brow stats" ${cols}><div class="lab">תפוסה</div>${occ}</div>
+        <div class="brow stats" ${cols}><div class="lab">אנשים במתחם</div>${ppl}</div>
+        <div class="brow notes" ${cols}><div class="lab">הערות היום</div>${notes}</div>
+      </div></div>
+      <div class="legend">
+        <span><i class="src s-booking">B</i> בוקינג</span><span><i class="src s-bot">W</i> בוט וואטסאפ</span><span><i class="src s-phone">ט</i> טלפון או ידני</span>
+        <span><i class="sw blk"></i> חסום</span><span class="muted">לחיצה על הזמנה פותחת אותה. גרירה מעבירה ליחידה או לתאריכים אחרים (בטלפון: לחיצה ארוכה ואז גרירה). לחיצה על משבצת ריקה פותחת הזמנה חדשה.</span>
+      </div>`;
+    if (V.days === 7) return;
+    const tc = root.querySelector('.bh.today');
+    if (tc) tc.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+  const mealText = b => {
+    const parts = b.addons.map(x => x.name);
+    return `${U.esc(parts.join(' + ') || 'ארוחה')} · ${(+b.adults || 0) + (+b.children || 0)} אנשים`;
+  };
+
+  /* ---- moving bookings ---- */
+  async function moveTo(b, unit, from) {
+    const nights = U.diff(b.from, b.to);
+    const to = U.add(from, nights);
+    if (unit) {
+      const c = Store.conflicts(unit, from, to, b.id);
+      if (c.length) { U.toast(`יחידה ${unit} תפוסה (${U.esc(c[0].guest.name)}). אפשר להעביר קודם את ההזמנה השנייה לחניה.`, 'err'); return; }
+      const u = Store.UNITS.find(x => x.id === unit);
+      if ((+b.adults || 0) + (+b.children || 0) > u.max) U.toast(`שימו לב: ביחידה ${unit} יש מקום ל-${u.max} אנשים`, 'err');
+    }
+    const was = `${b.unit ? 'יחידה ' + b.unit : 'חניה'} ${U.dm(b.from)}`;
+    Object.assign(b, { unit, from, to });
+    b.log.push({ at: U.now(), text: `הועברה מ${was} אל ${unit ? 'יחידה ' + unit : 'חניה'} ${U.dm(from)}` });
+    Store.upsert(b);
+    render();
+    U.toast(unit ? `${b.guest.name} הועברו ליחידה ${unit}, ${U.dm(from)}–${U.dm(to)}` : `${b.guest.name} בחניה`, 'ok');
+    if (b.source === 'booking' && unit) Mock.beds24.updateBooking(b);
+  }
+
+  function targetAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    if (!el) return null;
+    if (el.closest('[data-park]')) return { park: true };
+    const c = el.closest('.bc') || (el.closest('.bar:not(.chip)') && cellUnder(el.closest('.bar'), x));
+    return c ? { unit: +c.dataset.u, date: c.dataset.d, el: c } : null;
+  }
+  // When hovering over another bar, find the day cell under it by x position.
+  function cellUnder(bar, x) {
+    const row = bar.parentElement;
+    return [...row.querySelectorAll('.bc')].find(c => { const r = c.getBoundingClientRect(); return x >= r.left && x <= r.right; });
+  }
+
+  function begin(p) {
+    const b = Store.get(p.id);
+    if (!b || b.kind === 'meal') return;
+    const t = targetAt(p.x, p.y);
+    const grab = t && t.date && b.unit ? Math.max(0, Math.min(U.diff(b.from, t.date), U.diff(b.from, b.to) - 1)) : 0;
+    const r = p.el.getBoundingClientRect();
+    const ghost = p.el.cloneNode(true);
+    ghost.className += ' ghost';
+    Object.assign(ghost.style, { width: Math.min(r.width, 260) + 'px', height: r.height + 'px', left: p.x - Math.min(r.width, 260) / 2 + 'px', top: p.y - r.height / 2 + 'px' });
+    document.body.appendChild(ghost);
+    p.el.classList.add('dragging');
+    drag = { b, grab, ghost, el: p.el, over: null };
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) { /* no vibration */ }
+  }
+  function moveDrag(x, y) {
+    const g = drag.ghost;
+    g.style.left = x - g.offsetWidth / 2 + 'px'; g.style.top = y - g.offsetHeight / 2 + 'px';
+    root.querySelectorAll('.drop').forEach(n => n.classList.remove('drop', 'bad'));
+    const t = targetAt(x, y);
+    drag.over = t;
+    if (t && t.park) root.querySelector('.park').classList.add('drop');
+    else if (t && t.el) {
+      const from = U.add(t.date, -drag.grab), to = U.add(from, U.diff(drag.b.from, drag.b.to));
+      const bad = Store.conflicts(t.unit, from, to, drag.b.id).length > 0;
+      root.querySelectorAll(`.bc[data-u="${t.unit}"]`).forEach(c => { if (c.dataset.d >= from && c.dataset.d < to) c.classList.add('drop', ...(bad ? ['bad'] : [])); });
+    }
+    const w = root.querySelector('#bwrap'), wr = w.getBoundingClientRect();
+    if (x < wr.left + 40) w.scrollLeft -= 12; else if (x > wr.right - 40) w.scrollLeft += 12;
+  }
+  function endDrag(drop) {
+    const { b, grab, ghost, el, over } = drag;
+    ghost.remove(); el.classList.remove('dragging');
+    root.querySelectorAll('.drop').forEach(n => n.classList.remove('drop', 'bad'));
+    drag = null;
+    if (!drop || !over) return;
+    if (over.park) { if (b.kind === 'block') return U.toast('חסימה לא נכנסת לחניה', 'err'); if (b.unit) moveTo(b, null, b.from); return; }
+    if (b.kind === 'block' && over.unit !== b.unit) { /* blocks may move between units too */ }
+    const from = U.add(over.date, -grab);
+    if (from === b.from && over.unit === b.unit) return;
+    moveTo(b, over.unit, from);
+  }
+
+  function mount(el) {
+    root = el;
+    render();
+    root.addEventListener('pointerdown', e => {
+      const bar = e.target.closest('.bar');
+      if (!bar || e.button > 0) return;
+      press = { id: bar.dataset.bk, el: bar, x: e.clientX, y: e.clientY, type: e.pointerType, moved: false };
+      if (e.pointerType !== 'mouse') press.timer = setTimeout(() => { if (press && !press.moved) { begin(press); press = null; } }, 380);
+      else e.preventDefault();
+    });
+    window.addEventListener('pointermove', e => {
+      if (drag) { moveDrag(e.clientX, e.clientY); return; }
+      if (!press) return;
+      const dist = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+      if (press.type === 'mouse' && dist > 5) { const p = press; press = null; begin(p); if (drag) moveDrag(e.clientX, e.clientY); }
+      else if (press.type !== 'mouse' && dist > 10) { clearTimeout(press.timer); press = null; }
+    });
+    window.addEventListener('pointerup', e => {
+      if (drag) { endDrag(true); return; }
+      if (press) { clearTimeout(press.timer); const id = press.id; press = null; if (!e.target.closest || e.target.closest('.bar')) App.go('booking-' + id); }
+    });
+    window.addEventListener('pointercancel', () => { if (press) clearTimeout(press.timer); press = null; if (drag) endDrag(false); });
+    document.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
+    root.addEventListener('contextmenu', e => { if (e.target.closest('.bar')) e.preventDefault(); });
+
+    root.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (b) {
+        if (b.dataset.nav) { V.start = b.dataset.nav === '0' ? U.today() : U.add(V.start, +b.dataset.nav * V.days); render(); }
+        else if (b.dataset.days) { V.days = +b.dataset.days; render(); }
+        else if (b.dataset.new) App.go('booking-new');
+        else if (b.dataset.meal) App.newBooking({ kind: 'meal', unit: null, from: V.start, to: U.add(V.start, 1), adults: 2, addons: [Store.addonLine(Store.catalog().find(a => a.id === 'breakfast') || Store.catalog()[0], { kind: 'meal', adults: 2, children: 0 })] });
+        else if (b.dataset.open) App.go('booking-' + b.dataset.open);
+        return;
+      }
+      const c = e.target.closest('.bc');
+      if (c && !drag) App.newBooking({ unit: +c.dataset.u, from: c.dataset.d, to: U.add(c.dataset.d, 1) });
+    });
+    root.addEventListener('keydown', e => { const bar = e.target.closest('.bar'); if (bar && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); App.go('booking-' + bar.dataset.bk); } });
+    root.addEventListener('change', e => {
+      if (e.target.id === 'b-start' && e.target.value) { V.start = e.target.value; render(); }
+      if (e.target.dataset.note) { const S = Store.state; const v = e.target.value.trim(); if (v) S.notes[e.target.dataset.note] = v; else delete S.notes[e.target.dataset.note]; Store.save(); U.toast('ההערה נשמרה', 'ok'); }
+    });
+  }
+
+  return { mount, render };
+})();

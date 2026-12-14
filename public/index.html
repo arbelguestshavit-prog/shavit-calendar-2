@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>יומן הזמנות צימרים שביט</title>
+<meta name="claude:search" content="Hebrew right-to-left bookings calendar prototype for a small guesthouse with seven units, filled with sample data. It has a prices and availability grid with stop-sell, minimum nights and arrival/departure restrictions, an occupancy board with drag-and-drop booking bars and a parking strip, and a booking page with add-ons, deposit, digital signature and WhatsApp reminders. Similar to a hotel PMS or channel manager tape chart; all payment, invoice, channel and messaging integrations are mocked.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="in">
+    <a class="brand" href="#board">צימרים שביט <small>יומן הזמנות</small></a>
+    <nav class="tabs scroll" aria-label="מסכים">
+      <a href="#board">לוח תפוסה</a>
+      <a href="#prices">מחירים וזמינות</a>
+      <a href="#booking-new">הזמנה חדשה</a>
+      <a href="#mocks">חיבורים מדומים <span id="mockcount" class="cnt"></span></a>
+    </nav>
+  </div>
+  <p class="demo">מצב הדגמה: כל ההזמנות, האורחים והמחירים לדוגמה. בוקינג, סליקה, חשבוניות ווואטסאפ מדומים ולא מחוברים לשום מערכת אמיתית.</p>
+</header>
+<main>
+  <section id="v-board" hidden></section>
+  <section id="v-prices" hidden></section>
+  <section id="v-booking" hidden></section>
+  <section id="v-mocks" hidden></section>
+</main>
+<div id="toasts" aria-live="polite"></div>
+<script src="js/util.js"></script>
+<script src="js/data.js"></script>
+<script src="js/mocks.js"></script>
+<script src="js/prices.js"></script>
+<script src="js/board.js"></script>
+<script src="js/booking.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

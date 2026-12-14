@@ -1,0 +1,348 @@
+/* Screen 1: prices & availability grid. */
+const Prices = (() => {
+  const V = { start: U.today(), days: 7, plan: 'direct', pending: {}, multi: false, sel: new Set() };
+  const PLAN = { direct: 'ישיר', booking: 'בוקינג' };
+  const other = p => p === 'direct' ? 'booking' : 'direct';
+  const RULES = ['closed', 'minNights', 'cta', 'ctd'];
+  let root;
+
+  /* ---- values with unsaved changes layered on top ---- */
+  const pk = (f, plan, u, d) => `${f}|${plan}|${u}|${d}`;
+  const has = k => Object.prototype.hasOwnProperty.call(V.pending, k);
+  function price(plan, u, d) {
+    const k = pk('price', plan, u, d);
+    if (has(k)) return V.pending[k];
+    if (u === 0) {
+      const o = Store.state.ov[plan][`0|${d}`];
+      if (o && o.price != null) return o.price;
+      return Store.UNITS.reduce((s, x) => s + price(plan, x.id, d), 0);
+    }
+    return Store.price(plan, u, d);
+  }
+  function extra(plan, u, d) { const k = pk('extra', plan, u, d); return has(k) ? V.pending[k] : Store.extra(plan, u, d); }
+  function rule(u, d) {
+    const r = Object.assign({}, Store.rule(u, d));
+    for (const f of RULES) { const k = pk(f, '*', u, d); if (has(k)) r[f] = V.pending[k]; }
+    return r;
+  }
+  const changed = (u, d) => Object.keys(V.pending).some(k => k.endsWith(`|${u}|${d}`));
+  function set(f, plan, u, d, val) {
+    const isRule = RULES.includes(f);
+    const k = pk(f, isRule ? '*' : plan, u, d);
+    const stored = f === 'price' ? Store.price(plan, u, d) : f === 'extra' ? Store.extra(plan, u, d) : Store.rule(u, d)[f];
+    const same = f === 'minNights' ? (+val || 1) === (+stored || 1) : isRule ? !!val === !!stored : +val === +stored;
+    if (val === undefined || same) delete V.pending[k]; else V.pending[k] = val;
+  }
+
+  /* ---- apply a change set to many cells (selection, bulk update) ---- */
+  function applyTo(cells, ch) {
+    let n = 0;
+    for (const { u, d } of cells) {
+      for (const plan of ch.plans || [V.plan]) {
+        if (ch.priceSet != null) set('price', plan, u, d, ch.priceSet);
+        if (ch.pricePct != null) set('price', plan, u, d, Math.round(price(plan, u, d) * (1 + ch.pricePct / 100) / 10) * 10);
+        if (ch.extra != null && u !== 0) set('extra', plan, u, d, ch.extra);
+      }
+      for (const f of RULES) if (ch[f] != null) set(f, '*', u, d, ch[f]);
+      n++;
+    }
+    return n;
+  }
+
+  async function saveAll() {
+    const keys = Object.keys(V.pending);
+    if (!keys.length) { U.toast('אין שינויים לשמירה'); return; }
+    const S = Store.state;
+    const touched = new Map();
+    for (const k of keys) {
+      const [f, plan, u, d] = k.split('|');
+      const val = V.pending[k];
+      const ck = `${u}|${d}`;
+      if (f === 'price' || f === 'extra') {
+        const o = S.ov[plan][ck] || (S.ov[plan][ck] = {});
+        o[f] = val === '' ? null : +val;
+      } else {
+        const r = S.rules[ck] || (S.rules[ck] = {});
+        r[f] = f === 'minNights' ? (+val || null) : val;
+      }
+      if (u !== '0' && (plan === 'booking' || plan === '*')) touched.set(ck, { u: +u, d });
+    }
+    V.pending = {};
+    Store.save();
+    render();
+    U.toast(`נשמרו ${keys.length} שינויים`, 'ok');
+    if (touched.size) {
+      const changes = [...touched.values()].map(({ u, d }) => {
+        const r = Store.rule(u, d);
+        return { unit: u, date: d, price: Store.price('booking', u, d), numAvail: Store.avail(u, d).n, minStay: r.minNights || 1, closedArrival: !!r.cta, closedDeparture: !!r.ctd };
+      });
+      await Mock.beds24.pushCalendar(changes);
+      U.toast(`עודכנו ${changes.length} ימים בבוקינג (מדומה, דרך Beds24)`);
+    }
+  }
+
+  /* ---- render ---- */
+  function cell(u, d) {
+    const r = rule(u, d);
+    const a = Store.avail(u, d, r);
+    const p = price(V.plan, u, d), alt = price(other(V.plan), u, d);
+    const closedNow = u === 0 ? a.state === 'closed' : (r.closed || a.block);
+    const chg = changed(u, d), sel = V.sel.has(`${u}|${d}`);
+    const tags = [];
+    if (r.minNights > 1) tags.push(`<span class="tag">מינ׳ ${r.minNights}</span>`);
+    if (r.cta) tags.push('<span class="tag">אין כניסה</span>');
+    if (r.ctd) tags.push('<span class="tag">אין יציאה</span>');
+    const avCls = a.state === 'free' ? 'g' : a.state === 'booked' ? 'r' : 'k';
+    const avTxt = a.state === 'free' ? 'פנוי' : a.state === 'booked' ? 'תפוס' : 'סגור';
+    const id = `p-${u}-${d}`;
+    return `<td class="pc${chg ? ' chg' : ''}${closedNow && u !== 0 ? ' closed' : ''}${sel ? ' sel' : ''}" data-u="${u}" data-d="${d}">
+      <input class="pr" id="${id}" type="text" inputmode="numeric" value="${U.money(p)}" aria-label="מחיר ${PLAN[V.plan]} ${u ? 'יחידה ' + u : 'כל המתחם'} ${U.dm(d)}">
+      <div class="alt">${PLAN[other(V.plan)]} ${U.money(alt)}</div>
+      ${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}
+      <div class="cr">
+        <span class="av ${avCls}" title="${avTxt}">${a.n}</span>
+        ${chg ? '<span class="chgl">שונה</span>' : ''}
+        ${u === 0 ? '<span class="auto">אוטומטי</span>' : ''}
+        <label class="cl"><input type="checkbox" class="clc" ${closedNow ? 'checked' : ''} ${(u === 0 && a.auto) || a.block ? 'disabled' : ''}> סגור</label>
+      </div>
+    </td>`;
+  }
+
+  function render() {
+    const days = U.range(V.start, V.days);
+    const t = U.today();
+    const nPend = Object.keys(V.pending).length;
+    const head = days.map(d => {
+      const h = U.holiday(d);
+      return `<th class="${d === t ? 'today' : ''}${U.dow(d) >= 5 ? ' we' : ''}"><b>${V.days > 7 ? U.DAYS_SHORT[U.dow(d)] + ' ' + U.dm(d) : U.dayLabel(d)}</b>${d === t || h ? `<small>${[h, d === t ? 'היום' : ''].filter(Boolean).join(' · ')}</small>` : ''}</th>`;
+    }).join('');
+    const rows = [...Store.UNITS, Store.WHOLE].map(u =>
+      `<tr class="${u.id === 0 ? 'whole' : ''}"><th class="un" scope="row"><b>${U.esc(u.name)}</b><small>${U.esc(u.type)}</small></th>${days.map(d => cell(u.id, d)).join('')}</tr>`).join('');
+
+    root.innerHTML = `
+      <div class="ph"><h1>מחירים וזמינות</h1><p>כל היחידות לפי ימים. המחירים כוללים מע״מ. נתונים לדוגמה בלבד.</p></div>
+      <div class="toolbar">
+        <div class="seg" role="group" aria-label="מחירון">
+          <button data-plan="direct" class="${V.plan === 'direct' ? 'on' : ''}">עריכת מחיר ישיר (בוט)</button>
+          <button data-plan="booking" class="${V.plan === 'booking' ? 'on' : ''}">מחיר בוקינג</button>
+        </div>
+        <div class="nav">
+          <button data-nav="-1">${V.days > 7 ? 'חודש קודם' : 'שבוע קודם'}</button>
+          <label class="range"><span>${U.DAYS[U.dow(days[0])]} ${U.dm(days[0])} עד ${U.DAYS[U.dow(days.at(-1))]} ${U.dmy(days.at(-1))}</span><input type="date" id="p-start" value="${V.start}" aria-label="מתאריך"></label>
+          <button data-nav="1">${V.days > 7 ? 'חודש הבא' : 'שבוע הבא'}</button>
+          <button data-nav="0">היום</button>
+        </div>
+        <div class="seg" role="group" aria-label="טווח">
+          <button data-days="7" class="${V.days === 7 ? 'on' : ''}">7 ימים</button>
+          <button data-days="31" class="${V.days === 31 ? 'on' : ''}">31 ימים</button>
+        </div>
+        <div class="savebox">
+          ${nPend ? '<button class="ghost" data-act="discard">ביטול שינויים</button>' : ''}
+          <button class="save" data-act="save">שמירה${nPend ? ` (${nPend})` : ''}</button>
+        </div>
+      </div>
+      <div class="scroll gridwrap"><table class="pgrid ${V.days > 7 ? 'wide' : ''} ${V.multi ? 'multi' : ''}">
+        <thead><tr><th class="un">יחידה</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="below">
+        <button class="out" data-act="bulk">עדכון גורף</button>
+        <button class="out" data-act="periods">מחירונים בין תאריכים</button>
+        <button class="out ${V.multi ? 'on' : ''}" data-act="multi">${V.multi ? 'סיום בחירה מרובה' : 'בחירה מרובה'}</button>
+        <span class="hint">${V.multi ? 'לוחצים על תאים כדי לסמן אותם, ואז קובעים מחיר או סוגרים לכולם' : 'לחיצה על תא פותחת מינימום לילות, חסימת כניסה/יציאה ומחיר לאדם נוסף'}</span>
+      </div>
+      ${V.multi && V.sel.size ? selBar() : ''}
+      <div class="legend">
+        <span><i class="av g">1</i> פנוי למכירה</span><span><i class="av r">0</i> תפוס</span><span><i class="av k">0</i> סגור למכירה</span>
+        <span><i class="sw chg"></i> שינוי שעוד לא נשמר</span><span class="muted">״שמירה״ שולחת את השינויים גם לבוקינג (כרגע מדומה)</span>
+      </div>`;
+  }
+
+  function selBar() {
+    return `<div class="selbar" role="region" aria-label="פעולות על תאים מסומנים">
+      <b>נבחרו ${V.sel.size} תאים</b>
+      <label>מחיר <input type="number" id="sb-price" inputmode="numeric" placeholder="₪"></label><button data-sb="price">קבע</button>
+      <label>שינוי <input type="number" id="sb-pct" inputmode="numeric" placeholder="%"></label><button data-sb="pct">החל</button>
+      <button data-sb="close">סגירה למכירה</button><button data-sb="open">פתיחה</button>
+      <button class="ghost" data-sb="clear">ניקוי בחירה</button></div>`;
+  }
+
+  /* ---- dialogs ---- */
+  function cellDialog(u, d) {
+    const r = rule(u, d);
+    const name = u ? `יחידה ${u}` : 'כל המתחם';
+    const dl = App.dialog(`${name} · ${U.dayLabel(d)}`, `
+      <div class="fgrid">
+        <label>מחיר ישיר (בוט)<input type="number" id="cd-pd" value="${price('direct', u, d)}"></label>
+        <label>מחיר בוקינג<input type="number" id="cd-pb" value="${price('booking', u, d)}"></label>
+        ${u ? `<label>אדם נוסף ללילה, ישיר<input type="number" id="cd-ed" value="${extra('direct', u, d)}"></label>
+        <label>אדם נוסף ללילה, בוקינג<input type="number" id="cd-eb" value="${extra('booking', u, d)}"></label>
+        <label>מינימום לילות<input type="number" min="1" id="cd-min" value="${r.minNights || 1}"></label>` : ''}
+      </div>
+      ${u ? `<div class="checks">
+        <label><input type="checkbox" id="cd-cta" ${r.cta ? 'checked' : ''}> אין כניסה ביום הזה (CTA)</label>
+        <label><input type="checkbox" id="cd-ctd" ${r.ctd ? 'checked' : ''}> אין יציאה ביום הזה (CTD)</label>
+        <label><input type="checkbox" id="cd-cl" ${r.closed ? 'checked' : ''}> סגור למכירה</label></div>` : '<p class="muted">המתחם כולו נסגר אוטומטית כשיש הזמנה באחת היחידות. המחיר המוצג הוא סכום היחידות, אפשר לקבוע מחיר אחר.</p>'}
+      <p class="muted">${Store.period(d) ? 'מחירון: ' + U.esc(Store.period(d).name) : ''}</p>`,
+      [{ label: 'עדכון', cls: 'pri', fn: () => {
+        const q = id => dl.querySelector(id);
+        set('price', 'direct', u, d, +q('#cd-pd').value);
+        set('price', 'booking', u, d, +q('#cd-pb').value);
+        if (u) {
+          set('extra', 'direct', u, d, +q('#cd-ed').value);
+          set('extra', 'booking', u, d, +q('#cd-eb').value);
+          const m = +q('#cd-min').value; set('minNights', '*', u, d, m || 1);
+          set('cta', '*', u, d, q('#cd-cta').checked); set('ctd', '*', u, d, q('#cd-ctd').checked); set('closed', '*', u, d, q('#cd-cl').checked);
+        }
+        render(); return true;
+      } }]);
+  }
+
+  function bulkDialog() {
+    const t = V.start;
+    const dl = App.dialog('עדכון גורף לטווח תאריכים', `
+      <fieldset><legend>יחידות</legend><div class="checks row">
+        ${[...Store.UNITS, Store.WHOLE].map(u => `<label><input type="checkbox" name="bu" value="${u.id}" ${u.id ? 'checked' : ''}> ${U.esc(u.name)}</label>`).join('')}</div></fieldset>
+      <div class="fgrid">
+        <label>מתאריך<input type="date" id="bk-from" value="${t}"></label>
+        <label>עד תאריך (כולל)<input type="date" id="bk-to" value="${U.add(t, 30)}"></label>
+      </div>
+      <fieldset><legend>ימים בשבוע</legend><div class="checks row">
+        ${U.DAYS.map((n, i) => `<label><input type="checkbox" name="bw" value="${i}" checked> ${n}</label>`).join('')}</div></fieldset>
+      <div class="fgrid">
+        <label>מחירון<select id="bk-plan"><option value="cur">${PLAN[V.plan]} (המוצג)</option><option value="direct">ישיר</option><option value="booking">בוקינג</option><option value="both">שניהם</option></select></label>
+        <label>מחיר<select id="bk-pm"><option value="">ללא שינוי</option><option value="set">קביעת מחיר</option><option value="pct">שינוי באחוזים</option></select></label>
+        <label>ערך (₪ או %)<input type="number" id="bk-pv"></label>
+        <label>אדם נוסף ללילה (₪)<input type="number" id="bk-ex" placeholder="ללא שינוי"></label>
+        <label>מינימום לילות<input type="number" min="1" id="bk-min" placeholder="ללא שינוי"></label>
+        <label>סגור למכירה<select id="bk-cl"><option value="">ללא שינוי</option><option value="1">לסגור</option><option value="0">לפתוח</option></select></label>
+        <label>כניסה (CTA)<select id="bk-cta"><option value="">ללא שינוי</option><option value="1">לחסום כניסה</option><option value="0">לאפשר כניסה</option></select></label>
+        <label>יציאה (CTD)<select id="bk-ctd"><option value="">ללא שינוי</option><option value="1">לחסום יציאה</option><option value="0">לאפשר יציאה</option></select></label>
+      </div><p class="muted">השינויים יסומנו בצהוב בטבלה ויישמרו רק בלחיצה על ״שמירה״.</p>`,
+      [{ label: 'החלה על הטווח', cls: 'pri', fn: () => {
+        const q = id => dl.querySelector(id);
+        const units = [...dl.querySelectorAll('[name=bu]:checked')].map(x => +x.value);
+        const wd = new Set([...dl.querySelectorAll('[name=bw]:checked')].map(x => +x.value));
+        const from = q('#bk-from').value, to = q('#bk-to').value;
+        if (!from || !to || to < from) { U.toast('טווח תאריכים לא תקין', 'err'); return false; }
+        if (U.diff(from, to) > 400) { U.toast('אפשר עד 400 ימים בכל עדכון', 'err'); return false; }
+        const pl = q('#bk-plan').value;
+        const ch = { plans: pl === 'cur' ? [V.plan] : pl === 'both' ? ['direct', 'booking'] : [pl] };
+        const pm = q('#bk-pm').value, pv = q('#bk-pv').value;
+        if (pm === 'set' && pv !== '') ch.priceSet = +pv;
+        if (pm === 'pct' && pv !== '') ch.pricePct = +pv;
+        if (q('#bk-ex').value !== '') ch.extra = +q('#bk-ex').value;
+        if (q('#bk-min').value !== '') ch.minNights = +q('#bk-min').value;
+        for (const [f, id] of [['closed', '#bk-cl'], ['cta', '#bk-cta'], ['ctd', '#bk-ctd']]) if (q(id).value !== '') ch[f] = q(id).value === '1';
+        const cells = [];
+        for (const d of U.range(from, U.diff(from, to) + 1)) if (wd.has(U.dow(d))) for (const u of units) cells.push({ u, d });
+        const n = applyTo(cells, ch);
+        render();
+        U.toast(`עודכנו ${n} תאים. לא לשכוח ללחוץ ״שמירה״`, 'ok');
+        return true;
+      } }]);
+  }
+
+  function periodsDialog() {
+    const S = Store.state;
+    const list = () => S.periods.map((p, i) => `<li><span><b>${U.esc(p.name)}</b> <small>${U.dmy(p.from)} עד ${U.dmy(p.to)}</small></span>
+      <span><button data-pe="${i}">עריכה</button>${i ? `<button class="ghost" data-pd="${i}">מחיקה</button>` : ''}</span></li>`).join('');
+    const dl = App.dialog('מחירונים לפי טווחי תאריכים', `<p class="muted">מחירון מאוחר ברשימה גובר על מוקדם. מחיר שנקבע ידנית בתא גובר על כל המחירונים.</p><ul class="plist">${list()}</ul>`,
+      [{ label: 'מחירון חדש', cls: 'pri', fn: () => { editPeriod(null); return true; } }]);
+    dl.addEventListener('click', e => {
+      const ed = e.target.closest('[data-pe]'), del = e.target.closest('[data-pd]');
+      if (ed) { dl.close(); editPeriod(+ed.dataset.pe); }
+      if (del) { S.periods.splice(+del.dataset.pd, 1); Store.save(); dl.querySelector('.plist').innerHTML = list(); render(); U.toast('המחירון נמחק'); }
+    });
+  }
+
+  function editPeriod(i) {
+    const S = Store.state;
+    const p = i == null ? U.clone(S.periods[0]) : S.periods[i];
+    if (i == null) { p.id = U.uid('p'); p.name = 'מחירון חדש'; p.from = V.start; p.to = U.add(V.start, 30); }
+    const rows = Store.UNITS.map(u => `<tr><th>${U.esc(u.name)}</th>${['direct', 'booking'].map(pl => p.prices[u.id][pl].map((v, k) => `<td><input type="number" data-pp="${u.id}|${pl}|${k}" value="${v}" aria-label="${u.name} ${PLAN[pl]}"></td>`).join('')).join('')}</tr>`).join('');
+    const dl = App.dialog(i == null ? 'מחירון חדש' : 'עריכת מחירון', `
+      <div class="fgrid">
+        <label>שם<input id="pe-name" value="${U.esc(p.name)}"></label>
+        <label>מתאריך<input type="date" id="pe-from" value="${p.from}"></label>
+        <label>עד תאריך (כולל)<input type="date" id="pe-to" value="${p.to}"></label>
+        <label>אדם נוסף, ישיר<input type="number" id="pe-ed" value="${p.extra.direct}"></label>
+        <label>אדם נוסף, בוקינג<input type="number" id="pe-eb" value="${p.extra.booking}"></label>
+      </div>
+      <div class="scroll"><table class="ptable"><thead>
+        <tr><th></th><th colspan="3">ישיר (בוט)</th><th colspan="3">בוקינג</th></tr>
+        <tr><th>יחידה</th><th>א׳–ד׳, ש׳</th><th>חמישי</th><th>שישי</th><th>א׳–ד׳, ש׳</th><th>חמישי</th><th>שישי</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>`,
+      [{ label: 'שמירת מחירון', cls: 'pri', fn: async () => {
+        const q = id => dl.querySelector(id);
+        p.name = q('#pe-name').value || 'מחירון'; p.from = q('#pe-from').value; p.to = q('#pe-to').value;
+        if (!p.from || !p.to || p.to < p.from) { U.toast('טווח תאריכים לא תקין', 'err'); return false; }
+        p.extra = { direct: +q('#pe-ed').value, booking: +q('#pe-eb').value };
+        for (const inp of dl.querySelectorAll('[data-pp]')) { const [u, pl, k] = inp.dataset.pp.split('|'); p.prices[u][pl][+k] = +inp.value; }
+        if (i == null) S.periods.push(p);
+        Store.save(); render();
+        U.toast('המחירון נשמר', 'ok');
+        const days = U.range(p.from, Math.min(U.diff(p.from, p.to) + 1, 60)).filter(d => d >= U.today());
+        if (days.length) Mock.beds24.pushCalendar(days.flatMap(d => Store.UNITS.map(u => ({ unit: u.id, date: d, price: Store.price('booking', u.id, d) }))));
+        return true;
+      } }]);
+  }
+
+  /* ---- events ---- */
+  function mount(el) {
+    root = el;
+    render();
+    root.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (b) {
+        if (b.dataset.plan) { V.plan = b.dataset.plan; render(); }
+        else if (b.dataset.days) { V.days = +b.dataset.days; render(); }
+        else if (b.dataset.nav) { V.start = b.dataset.nav === '0' ? U.today() : U.add(V.start, +b.dataset.nav * V.days); render(); }
+        else if (b.dataset.act === 'save') saveAll();
+        else if (b.dataset.act === 'discard') { V.pending = {}; render(); U.toast('השינויים בוטלו'); }
+        else if (b.dataset.act === 'bulk') bulkDialog();
+        else if (b.dataset.act === 'periods') periodsDialog();
+        else if (b.dataset.act === 'multi') { V.multi = !V.multi; V.sel.clear(); render(); }
+        else if (b.dataset.sb) selAction(b.dataset.sb);
+        return;
+      }
+      const td = e.target.closest('td.pc');
+      if (!td || e.target.closest('input,label')) return;
+      const u = +td.dataset.u, d = td.dataset.d;
+      if (V.multi || e.ctrlKey || e.metaKey) {
+        if (!V.multi) V.multi = true;
+        const k = `${u}|${d}`; V.sel.has(k) ? V.sel.delete(k) : V.sel.add(k); render();
+      } else cellDialog(u, d);
+    });
+    root.addEventListener('focusin', e => { if (e.target.matches('.pr')) { e.target.value = String(price(V.plan, +e.target.closest('td').dataset.u, e.target.closest('td').dataset.d)); e.target.select(); } });
+    root.addEventListener('keydown', e => { if (e.target.matches('.pr') && e.key === 'Enter') e.target.blur(); });
+    root.addEventListener('change', e => {
+      const td = e.target.closest('td.pc');
+      if (e.target.id === 'p-start' && e.target.value) { V.start = e.target.value; render(); return; }
+      if (!td) return;
+      const u = +td.dataset.u, d = td.dataset.d;
+      if (e.target.matches('.pr')) {
+        const v = +String(e.target.value).replace(/[^\d.]/g, '');
+        if (!v) { U.toast('מחיר לא תקין', 'err'); render(); return; }
+        set('price', V.plan, u, d, v);
+      } else if (e.target.matches('.clc')) set('closed', '*', u, d, e.target.checked);
+      const id = document.activeElement && document.activeElement.id;
+      render();
+      if (id && id !== e.target.id) { const n = document.getElementById(id); if (n) n.focus(); }
+    });
+  }
+
+  function selAction(a) {
+    const cells = [...V.sel].map(k => { const [u, d] = k.split('|'); return { u: +u, d }; });
+    const q = id => root.querySelector(id);
+    if (a === 'clear') { V.sel.clear(); render(); return; }
+    let ch = {};
+    if (a === 'price') { const v = +q('#sb-price').value; if (!v) return U.toast('צריך להקליד מחיר', 'err'); ch.priceSet = v; }
+    if (a === 'pct') { const v = +q('#sb-pct').value; if (!v) return U.toast('צריך להקליד אחוז', 'err'); ch.pricePct = v; }
+    if (a === 'close') ch.closed = true;
+    if (a === 'open') ch.closed = false;
+    applyTo(cells, ch);
+    render();
+    U.toast(`עודכנו ${cells.length} תאים. לא לשכוח ״שמירה״`, 'ok');
+  }
+
+  return { mount, render: () => render(), get pendingCount() { return Object.keys(V.pending).length; } };
+})();
