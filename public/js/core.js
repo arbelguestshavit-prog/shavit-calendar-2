@@ -288,7 +288,8 @@
 
   /* ---------- WhatsApp messages (same wording on the booking page and in the server's reminder run) ---------- */
   function messages(b, t, payUrl, hasBreakfast) {
-    const name = ((b.guest && b.guest.name) || '').split(' ')[0] || '';
+    // First name for the greeting. "משפחת כהן" stays whole (not "שלום משפחת").
+    const full = ((b.guest && b.guest.name) || '').trim(), name = /^(משפחת|משפחות|מר|גב׳|ד״ר)\s/.test(full) ? full : full.split(' ')[0] || '';
     return [
       { k: 'confirm', title: 'אישור הזמנה', text: `שלום ${name}, ההזמנה שלכם בצימרים שביט אושרה: ${dm(b.from)}–${dm(b.to)}, ${b.unit ? 'יחידה ' + b.unit : ''}. סה״כ ${money(t.total)}.${b.custNotes && String(b.custNotes).trim() ? `\nהערות: ${String(b.custNotes).trim()}` : ''}` },
       { k: 'deposit', title: 'תזכורת מקדמה', text: `היי ${name}, כדי לשריין את ההזמנה נשאר לשלם מקדמה של ${money(t.depositDue)}. לתשלום: ${payUrl}` },
