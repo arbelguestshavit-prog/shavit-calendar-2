@@ -73,7 +73,8 @@ const Board = (() => {
       <div class="legend">
         <span><i class="src s-booking">B</i> בוקינג</span><span><i class="src s-bot">W</i> בוט וואטסאפ</span><span><i class="src s-phone">ט</i> טלפון או ידני</span>
         <span><i class="sw blk"></i> חסום</span>${statusLegend()}<span class="muted">לחיצה על הזמנה פותחת חלון קטן עם פרטים ופעולות. גרירה מעבירה ליחידה או לתאריכים אחרים (בטלפון: לחיצה ארוכה ואז גרירה). לחיצה על משבצת ריקה פותחת הזמנה חדשה.</span>
-      </div>`;
+      </div>
+      ${recentHtml()}`;
     if (V.days === 7) return;
     const tc = root.querySelector('.bh.today');
     if (tc) tc.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -82,6 +83,21 @@ const Board = (() => {
     const parts = b.addons.map(x => x.name);
     return `${U.esc(parts.join(' + ') || 'ארוחה')} · ${(+b.adults || 0) + (+b.children || 0)} אנשים`;
   };
+
+  /* ---- latest bookings: the ones that came in most recently, newest first ---- */
+  let recentN = 10;
+  function recentHtml() {
+    const all = Store.state.bookings.filter(b => b.kind !== 'block')
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || (+b.num || 0) - (+a.num || 0));
+    const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getDate()}.${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    return `<section class="card recent"><h2>הזמנות אחרונות</h2>
+      <div class="scroll"><table class="rtab stack"><thead><tr><th>מספר</th><th>התקבלה</th><th>שם</th><th>יחידה</th><th>תאריכים</th><th>מקור</th><th>סטטוס</th><th>סה״כ</th><th>יתרה</th></tr></thead><tbody>
+      ${all.slice(0, recentN).map(b => { const t = Store.totals(b); return `<tr><td><a href="#booking-${b.id}"><b>${b.num || ''}</b></a></td><td>${when(b.createdAt)}</td><td><a href="#booking-${b.id}">${U.esc(b.guest.name || 'ללא שם')}</a></td>
+        <td>${b.kind === 'meal' ? 'בלי לינה' : b.unit ? 'יחידה ' + b.unit : 'חניה'}</td><td>${U.dm(b.from)}–${U.dm(b.to)}</td><td>${U.esc(Store.SOURCES[b.source].label)}</td>
+        <td><span class="stp st-${b.status}">${U.esc(ST[b.status] || b.status)}</span></td><td>${U.money(t.total)}</td><td>${U.money(t.balance)}</td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">עוד אין הזמנות</td></tr>'}
+      </tbody></table></div>
+      ${all.length > recentN ? `<p class="more"><button class="ghost" data-recent="1">הצגת עוד 10</button><a href="#reports">לרשימה המלאה, עם ייצוא והדפסה</a></p>` : ''}</section>`;
+  }
 
   /* ---- moving bookings ---- */
   async function moveTo(b, unit, from) {
@@ -212,6 +228,7 @@ const Board = (() => {
       if (md) { V.sel = md.dataset.mday; renderMonth(); return; }
       const b = e.target.closest('button');
       if (b) {
+        if (b.dataset.recent) { recentN += 10; const y = scrollY; render(); scrollTo(0, y); return; }
         if (b.dataset.view) { V.view = b.dataset.view; if (V.view === 'board') V.start = V.sel || V.start; else { V.month = V.start.slice(0, 7); V.sel = V.start; } render(); return; }
         if (b.dataset.mnav) { V.month = b.dataset.mnav === '0' ? U.today().slice(0, 7) : addMonth(V.month, +b.dataset.mnav); V.sel = b.dataset.mnav === '0' ? U.today() : V.month + '-01'; renderMonth(); return; }
         if (b.dataset.newat) { const [u, d] = b.dataset.newat.split('|'); App.newBooking({ unit: +u, from: d, to: U.add(d, 1) }); return; }
