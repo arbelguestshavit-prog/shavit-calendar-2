@@ -61,3 +61,12 @@ npm run test:e2e     # בדיקה בדפדפן (צריך Playwright)
 
 ## Several units in one order (inline)
 On a booking page, "+ הוספת יחידה נוספת להזמנה" adds a box right there ("יחידה 2 בהזמנה", "יחידה 3 בהזמנה"...), without leaving the page or scrolling. Each box has its own unit, check-in and check-out dates, guests, manual price and voucher, with its own clash and capacity checks (against other bookings and against the other units of the same order). One save writes all units with a shared `groupId`; removing a saved unit cancels it on save. The summary shows the whole order's total.
+
+## QA round 2 (2026-12-14)
+- Running booking numbers: `b.num` (1001, 1002...), given by `Core.numberBookings` (client on save, server on sync/import). `b.id` stays the technical key.
+- Nothing is deleted: a block is cancelled after a confirmation and can be restored. Cancelling a booking from its page also asks first.
+- Reports: bookings list of the month with CSV export and print.
+- Whole compound: "כל המתחם" in the booking form (7 linked units), closing unit 0 closes all units, optional own price (`settings.wholePrice`, "מחיר לכל המתחם" on the prices screen), WuBook whole-compound import is all or nothing (a clash parks the whole order).
+- Board drag: always asks, shows the price change and day-rule breaches; locked for checked-out, past, channel (dates) and invoiced (price change) bookings; parking keeps the price.
+- Input checks in `checkStay`: deposit 0–100, no negative guests/price/discount, "נכנסו"/"יצאו" only from the arrival day.
+- Special periods inherit minimum nights and long-stay discounts from the regular period unless they set their own (`los: []` = none). Document numbers never repeat after a reset. WuBook VAT follows the settings.

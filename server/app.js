@@ -112,7 +112,10 @@ async function sync(db, env, ch, origin) {
     if (!b.payToken) b.payToken = newToken();
     if (!b.createdAt) b.createdAt = nowIso();
     C.freeze(b);
+    // Booking numbers are decided here: a number another booking already has (two devices at once) is replaced.
+    if (b.num && next.bookings.some(x => x.id !== b.id && +x.num === +b.num)) delete b.num;
     if (i >= 0) next.bookings[i] = b; else next.bookings.push(b);
+    if (!b.num) Core.numberBookings(next);
     let issues = b.status === 'cancelled' ? [] : C.checkStay(b);
     // Already sold on a channel: never refuse it. On a taken unit it waits in parking for the manager.
     if (Core.isChannel(b) && issues.some(x => x[0] === 'err' && x[1] === 'conflict')) {
@@ -287,6 +290,7 @@ export async function handle(request, env, ctx) {
       if (!b.state || !Array.isArray(b.state.bookings)) throw new HttpError(400, 'חסרים נתונים');
       const C = Core.make(() => b.state);
       for (const x of b.state.bookings) { cleanBooking(x); if (!x.payToken) x.payToken = newToken(); if (!x.rates) C.freeze(x); }
+      Core.numberBookings(b.state);
       await db.batch(importStatements(db, b.state));
       return json({ ok: true, bookings: b.state.bookings.length });
     }

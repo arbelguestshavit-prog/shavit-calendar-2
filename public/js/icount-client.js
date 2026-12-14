@@ -35,16 +35,24 @@
     const beforeVat = Math.round(t / (1 + VAT_PCT / 100) * 100) / 100;
     return { beforeVat, vat: Math.round((t - beforeVat) * 100) / 100, total: t, vatPct: VAT_PCT };
   }
-  const describe = b => `הזמנה ${b.id} · ${(b.guest && b.guest.name) || 'אורח'}`;
+  const describe = b => `הזמנה ${b.num || b.id} · ${(b.guest && b.guest.name) || 'אורח'}`;
 
-  function make({ state, totals, log = () => {}, now = () => new Date().toISOString(), baseUrl = () => '' }) {
+  function make({ state, totals, log = () => {}, now = () => new Date().toISOString(), baseUrl = () => '', floor = null }) {
     if (MODE !== 'MOCK') throw new Error('iCount: רק מצב MOCK קיים. חיבור אמיתי לא אושר.');
     const S = () => state();
     // Running fake numbers, kept in the state so they keep counting after a reload.
     function next(key, start) {
       const st = S(); st.settings = st.settings || {};
       const c = st.settings.icountDemo = st.settings.icountDemo || {};
-      c[key] = (c[key] || start) + 1;
+      let last = c[key] || start;
+      if (key === 'doc') {
+        // A document number is never given twice: not after "reset sample data" (the floor is kept outside
+        // the data) and not when the counter in the data is behind documents that already exist.
+        for (const b of st.bookings || []) for (const d of (b.icount && b.icount.docs) || []) last = Math.max(last, +String(d.docnum).replace(/\D/g, '') || 0);
+        if (floor) last = Math.max(last, +floor.get() || 0);
+      }
+      c[key] = last + 1;
+      if (key === 'doc' && floor) floor.set(c[key]);
       return c[key];
     }
     const rnd = n => Math.random().toString(36).slice(2, 2 + n).toUpperCase().padEnd(n, '7');

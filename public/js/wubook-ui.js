@@ -151,7 +151,7 @@ const WubookUI = (() => {
   function priceTable() {
     const d = U.add(U.today(), 1);
     return `<table class="ptab"><thead><tr><th>${U.dayLabel(d)}</th><th>לאורח (כולל מע״מ)</th><th>נשלח לוובוק (בלי מע״מ)</th></tr></thead><tbody>
-      ${Store.UNITS.map(u => { const p = Store.price('booking', u.id, d); return `<tr><td>יחידה ${u.id}</td><td>${U.money(p)}</td><td>₪${(Math.round(p / 1.18 * 100) / 100).toFixed(2)}</td></tr>`; }).join('')}</tbody></table>`;
+      ${Store.UNITS.map(u => { const p = Store.price('booking', u.id, d); return `<tr><td>יחידה ${u.id}</td><td>${U.money(p)}</td><td>₪${(Math.round(p / (1 + (Store.state.settings.vatPct != null ? +Store.state.settings.vatPct : 18) / 100) * 100) / 100).toFixed(2)}</td></tr>`; }).join('')}</tbody></table>`;
   }
 
   function mount(el) {

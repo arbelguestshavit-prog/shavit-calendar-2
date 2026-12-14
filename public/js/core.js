@@ -71,8 +71,24 @@
       for (const x of S().periods || []) if (date >= x.from && date <= x.to) p = x;
       return p;
     }
+    // A special period that sets only prices keeps the regular period's other settings
+    // (minimum nights, long-stay discounts): take them from the nearest period that has them.
+    function inherited(date, key) {
+      const all = (S().periods || []).filter(x => date >= x.from && date <= x.to);
+      for (let i = all.length - 1; i >= 0; i--) if (Array.isArray(all[i][key])) return all[i][key];
+      return null;
+    }
+    // "כל המתחם" has its own nightly price when the owner set one in the settings
+    // (settings.wholePrice = [weekday, Thursday, Friday]); otherwise it is the sum of the units.
+    function wholeOwn(plan, date) {
+      const w = S().settings && S().settings.wholePrice;
+      const v = Array.isArray(w) ? +w[dayType(date)] || 0 : 0;
+      if (!v) return 0;
+      const p = period(date);
+      return plan === 'booking' && p && p.bookingPct != null && p.bookingPct !== '' ? round10(v * (1 + +p.bookingPct / 100)) : v;
+    }
     function basePrice(plan, unit, date) {
-      if (unit === 0) return UNITS.reduce((s, u) => s + price(plan, u.id, date), 0);
+      if (unit === 0) return wholeOwn(plan, date) || UNITS.reduce((s, u) => s + price(plan, u.id, date), 0);
       const p = period(date);
       if (!p || !p.prices[unit]) return 0;
       if (plan === 'booking' && p.bookingPct != null && p.bookingPct !== '') return round10(p.prices[unit].direct[dayType(date)] * (1 + +p.bookingPct / 100));
@@ -90,9 +106,11 @@
     // Effective rule of a day: the period's default minimum nights, then the cell override.
     function rule(unit, date) {
       const own = S().rules[`${unit}|${date}`] || {};
-      const p = unit ? period(date) : null;
-      const def = p && Array.isArray(p.minNights) ? +p.minNights[dayType(date)] || 0 : 0;
+      const mn = unit ? inherited(date, 'minNights') : null;
+      const def = mn ? +mn[dayType(date)] || 0 : 0;
       const r = Object.assign({}, own);
+      // Closing "כל המתחם" for a day closes every unit that day.
+      if (unit && !r.closed && (S().rules[`0|${date}`] || {}).closed) { r.closed = true; r.closedByWhole = true; }
       if (r.minNights == null && def > 1) { r.minNights = def; r.minFromPeriod = true; }
       return r;
     }
@@ -141,7 +159,15 @@
       return { price: price(plan(b), +b.unit, date), extraPer: extra(plan(b), +b.unit, date), frozen: false };
     }
     function nights(b) {
-      if (b.kind !== 'stay' || !b.unit || !(b.to > b.from)) return [];
+      if (b.kind !== 'stay' || !(b.to > b.from)) return [];
+      // In the parking (no unit) a booking keeps the price it was made with, as long as its dates did not change.
+      if (!b.unit) {
+        const fr = b.rates && b.rates.plan === plan(b) && b.rates.from === b.from && b.rates.to === b.to && b.rates.nights;
+        const u0 = fr && UNITS.find(x => x.id === +b.rates.unit);
+        if (!u0) return [];
+        const ep = Math.max(0, (+b.adults || 0) + (+b.children || 0) - u0.base);
+        return range(b.from, diff(b.from, b.to)).filter(d => fr[d]).map(date => { const e = (+fr[date].extraPer || 0) * ep; return { date, price: +fr[date].price || 0, extra: e, total: (+fr[date].price || 0) + e, frozen: true }; });
+      }
       const u = UNITS.find(x => x.id === +b.unit);
       if (!u) return [];
       const extraPeople = Math.max(0, (+b.adults || 0) + (+b.children || 0) - u.base);
@@ -162,9 +188,9 @@
     // Length-of-stay discount: frozen with the booking while its dates stay the same.
     function liveLos(b) {
       if (plan(b) !== 'direct' || b.kind !== 'stay') return null;
-      const p = period(b.from), n = diff(b.from, b.to);
-      if (!p || !Array.isArray(p.los)) return null;
-      const best = p.los.filter(x => n >= +x.nights && +x.pct > 0).sort((a, c) => c.pct - a.pct)[0];
+      const los = inherited(b.from, 'los'), n = diff(b.from, b.to);
+      if (!los) return null;
+      const best = los.filter(x => n >= +x.nights && +x.pct > 0).sort((a, c) => c.pct - a.pct)[0];
       return best ? { pct: +best.pct, nights: +best.nights } : null;
     }
     function losDiscount(b, sum) {
@@ -173,10 +199,8 @@
         const l = b.rates.los;
         return l ? { pct: l.pct, nights: l.nights, amount: Math.round(sum * l.pct / 100) } : null;
       }
-      const p = period(b.from), n = diff(b.from, b.to);
-      if (!p || !Array.isArray(p.los)) return null;
-      const best = p.los.filter(x => n >= +x.nights && +x.pct > 0).sort((a, c) => c.pct - a.pct)[0];
-      return best ? { pct: +best.pct, nights: +best.nights, amount: Math.round(sum * best.pct / 100) } : null;
+      const best = liveLos(b);
+      return best ? { pct: best.pct, nights: best.nights, amount: Math.round(sum * best.pct / 100) } : null;
     }
     function totals(b) {
       const ns = nights(b);
@@ -226,6 +250,14 @@
         }
       }
       if (b.status && !STATUSES[b.status]) out.push(['err', 'status', `סטטוס לא מוכר: ${b.status}`]);
+      // Plain input checks. A booking that a channel already sold is never refused for them.
+      if (b.kind !== 'block' && !isChannel(b)) {
+        if ([b.adults, b.children, b.infants].some(v => +v < 0)) out.push(['err', 'people', 'מספר אורחים לא יכול להיות שלילי']);
+        if (+b.depositPct < 0 || +b.depositPct > 100) out.push(['err', 'deposit', 'מקדמה היא בין 0% ל-100%']);
+        if (+b.discount < 0 || (b.discountType === 'pct' && +b.discount > 100)) out.push(['err', 'discount', 'הנחה לא תקינה']);
+        if (b.priceOverride != null && b.priceOverride !== '' && +b.priceOverride < 0) out.push(['err', 'price', 'מחיר לינה לא יכול להיות שלילי']);
+        if ((b.status === 'checkedin' || b.status === 'checkedout') && b.from > todayIL()) out.push(['err', 'early', `אי אפשר לסמן ״${STATUSES[b.status]}״ לפני יום ההגעה (${dm(b.from)})`]);
+      }
       if (b.kind === 'stay' && !b.unit) out.push(['warn', 'parking', 'ההזמנה תישמר בחניה, בלי יחידה']);
       return out;
     }
@@ -320,6 +352,20 @@
   /* A booking that arrived from the channel manager (new, changed or cancelled).
      Mutates st. If the mapped unit is taken we never double-book: the booking
      goes to the "parking" strip (unit null) and is flagged for the manager. */
+  /* Running booking numbers (1001, 1002, ...). The id stays the technical key; `num` is what people see.
+     Every booking without a number gets the next one, oldest first. A number is never reused:
+     settings.lastBookingNum only goes up. Returns how many were numbered. */
+  function numberBookings(st) {
+    const todo = st.bookings.filter(b => !b.num);
+    if (!todo.length) return 0;
+    st.settings = st.settings || {};
+    let last = Math.max(1000, +st.settings.lastBookingNum || 0, ...st.bookings.map(b => +b.num || 0));
+    todo.sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || String(a.from).localeCompare(String(b.from)));
+    for (const b of todo) b.num = ++last;
+    st.settings.lastBookingNum = last;
+    return todo.length;
+  }
+
   function channelImport(st, m, { newId, nowIso, nowText, depositPct = 0 }) {
     const C = make(() => st);
     let b = st.bookings.find(x => (m.beds24Id && x.beds24Id === m.beds24Id) || (m.extRef && x.extRef === m.extRef));
@@ -347,11 +393,12 @@
     }
     linkGuest(st, b, newId);
     C.freeze(b);
+    numberBookings(st);
     const action = isNew ? 'created' : b.status === 'cancelled' ? 'cancelled' : before === JSON.stringify({ unit: b.unit, from: b.from, to: b.to, status: b.status }) ? 'unchanged' : 'updated';
     const words = { created: 'נכנסה מבוקינג', updated: 'עודכנה מבוקינג', cancelled: 'בוטלה בבוקינג', unchanged: 'התקבל עדכון מבוקינג' };
     b.log = (b.log || []).concat({ at: nowText, text: words[action] + (overbooked ? ' · היחידה תפוסה, ההזמנה הועברה לחניה' : '') });
     return { action, booking: b, overbooked };
   }
 
-  root.ShavitCore = { isChannel, RULE_CODES, STATUSES, ORIGINS, VAT_PCT, dates, UNITS, phoneKey, lineTotal, make, messages, dueReminders, beds24, linkGuest, channelImport };
+  root.ShavitCore = { isChannel, RULE_CODES, STATUSES, ORIGINS, VAT_PCT, dates, UNITS, phoneKey, lineTotal, make, messages, dueReminders, beds24, linkGuest, channelImport, numberBookings };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

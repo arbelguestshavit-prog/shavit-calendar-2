@@ -76,13 +76,13 @@ const Booking = (() => {
 
   function render() {
     const b = F, isStay = b.kind === 'stay', isBlock = b.kind === 'block';
-    const unitOpts = `${isStay ? `<option value="" ${!b.unit ? 'selected' : ''}>ללא שיבוץ (חניה)</option>` : ''}${Store.UNITS.map(u => `<option value="${u.id}" ${+b.unit === u.id ? 'selected' : ''}>${U.esc(u.name)} · ${U.esc(u.type)} (עד ${u.max})</option>`).join('')}`;
+    const unitOpts = `${isStay ? `<option value="" ${!b.unit ? 'selected' : ''}>ללא שיבוץ (חניה)</option>` : ''}${isStay && !G.length ? '<option value="all">כל המתחם (כל 7 היחידות)</option>' : ''}${Store.UNITS.map(u => `<option value="${u.id}" ${+b.unit === u.id ? 'selected' : ''}>${U.esc(u.name)} · ${U.esc(u.type)} (עד ${u.max})</option>`).join('')}`;
     const title = b.isNew ? (isBlock ? 'חסימה חדשה' : b.kind === 'meal' ? 'הזמנה בלי לינה' : 'הזמנה חדשה') : `${isBlock ? 'חסימה' : 'הזמנה'}: ${U.esc(b.guest.name || 'ללא שם')}`;
     const n = isStay && b.to > b.from ? U.diff(b.from, b.to) : 0;
     const origins = [...new Set([...Store.ORIGINS, b.origin].filter(Boolean))];
     root.innerHTML = `
       <div class="ph"><a href="#board" class="back">→ ללוח התפוסה</a><h1>${title}</h1>
-        <p>${b.extRef ? `מספר בבוקינג ${U.esc(b.extRef)} · ` : ''}${b.isNew ? 'כל השדות ניתנים לעריכה. נתונים לדוגמה.' : `<span class="stp st-${b.status}">${U.esc(STATUS[b.status] || b.status)}</span> · מספר הזמנה ${U.esc(b.id)}`}</p></div>
+        <p>${b.extRef ? `מספר בבוקינג ${U.esc(b.extRef)} · ` : ''}${b.isNew ? 'כל השדות ניתנים לעריכה. נתונים לדוגמה.' : `<span class="stp st-${b.status}">${U.esc(STATUS[b.status] || b.status)}</span> · מספר הזמנה <b>${U.esc(b.num || b.id)}</b>`}</p></div>
       ${b.isNew || isBlock ? '' : `<div class="bktools" role="toolbar" aria-label="פעולות על ההזמנה">
         <button data-t="print">צפייה והדפסה</button>
         <button data-t="send-whatsapp">שליחה לאישור וחתימה בוואטסאפ</button>
@@ -266,7 +266,7 @@ const Booking = (() => {
     root.querySelector('#mbar').innerHTML = `<span>${isBlock ? 'חסימה' : others.length ? `כל ההזמנה (${others.length + 1} יחידות) <b>${U.money(gt.total)}</b> · יתרה ${U.money(gt.balance)}` : `סה״כ <b>${U.money(t.total)}</b> · יתרה ${U.money(t.balance)}`}</span><button class="save" data-a="save">${b.isNew ? 'יצירה' : 'שמירה'}</button>`;
     root.querySelector('#sum-box').innerHTML = isBlock ? `
       <h2>חסימה</h2><p>${b.unit ? 'יחידה ' + b.unit : ''}<br>${U.dayLabel(b.from)} עד ${U.dayLabel(b.to)}</p>
-      <div class="acts"><button class="save" data-a="save">שמירה</button>${b.isNew ? '' : '<button class="danger" data-a="delete">מחיקת החסימה</button>'}<button class="ghost" data-a="back">ביטול</button></div>` : `
+      <div class="acts"><button class="save" data-a="save">שמירה</button>${b.isNew ? '' : (b.status === 'cancelled' ? '<button class="ghost" data-a="restore">שחזור החסימה</button>' : '<button class="danger" data-a="delete">ביטול החסימה</button>')}<button class="ghost" data-a="back">ביטול</button></div>` : `
       <h2>סיכום ההזמנה</h2>
       <p class="sumhead">${U.esc(b.guest.name || 'אורח חדש')}${b.unit ? ` · יחידה ${b.unit}` : ''}<br><small>${U.dayLabel(b.from)} ${U.esc(b.checkinTime || '')} עד ${U.dayLabel(b.to)} ${U.esc(b.checkoutTime || '')} · ${+b.adults || 0} מבוגרים${+b.children ? `, ${+b.children} ילדים` : ''}${+b.infants ? `, ${+b.infants} תינוקות` : ''}</small></p>
       ${priceRows(b, t)}
@@ -487,7 +487,7 @@ const Booking = (() => {
     const b = F;
     root.querySelector('#rem-box').innerHTML = `<ul class="rems">${reminders().map(r => `
       <li><label class="sw-l"><input type="checkbox" data-k="reminders.${r.k}" ${b.reminders[r.k] ? 'checked' : ''}> <b>${r.title}</b> <small>${U.esc(r.when)}</small></label>
-        <button class="sm" data-r="${r.k}">שליחה עכשיו</button>
+        <button class="sm" data-r="${r.k}" ${b.isNew ? 'disabled title="קודם שומרים את ההזמנה"' : ''}>שליחה עכשיו</button>
         <details><summary>נוסח ההודעה</summary><p class="wa">${U.esc(r.text)}</p></details></li>`).join('')}</ul>`;
   }
 
@@ -634,7 +634,7 @@ const Booking = (() => {
     }
     GRM = []; G = G.map(x => Object.assign(Store.EXTRA(), U.clone(x))); origG = JSON.stringify(G);
     if (pushes.length) Mock.beds24.pushCalendar(pushes);
-    U.toast(isNew ? 'ההזמנה נוצרה' : 'השינויים נשמרו', 'ok');
+    U.toast(isNew ? (b.kind === 'block' ? 'החסימה נוצרה' : `ההזמנה נוצרה, מספר ${b.num}`) : 'השינויים נשמרו', 'ok');
     if (after) after(b); else leave('board');
     // Side effects, all mocked.
     if (b.kind === 'stay' && b.unit) {
@@ -652,11 +652,37 @@ const Booking = (() => {
     const b = Store.get(F.id); if (!b) return;
     if (st === 'confirmed' && b.unit && Store.conflicts(+b.unit, b.from, b.to, b.id).length) return U.toast('היחידה כבר תפוסה, אי אפשר לשחזר כך. שנו יחידה או תאריכים, בחרו סטטוס ״מאושרת״ ושמרו', 'err');
     const hadEdits = sig() !== snap;
-    b.status = st; (b.log = b.log || []).push({ at: U.now(), text: st === 'cancelled' ? 'ההזמנה בוטלה' : 'ההזמנה שוחזרה' });
+    b.status = st; (b.log = b.log || []).push({ at: U.now(), text: (b.kind === 'block' ? 'החסימה ' : 'ההזמנה ') + (st === 'cancelled' ? 'בוטלה' : 'שוחזרה') });
     Store.upsert(b); leave('board');
-    U.toast((st === 'cancelled' ? 'ההזמנה בוטלה והיחידה התפנתה' : 'ההזמנה שוחזרה') + (hadEdits ? '. שינויים אחרים בטופס לא נשמרו' : ''), 'ok');
+    U.toast((b.kind === 'block' ? (st === 'cancelled' ? 'החסימה בוטלה והיחידה נפתחה למכירה' : 'החסימה שוחזרה') : st === 'cancelled' ? 'ההזמנה בוטלה והיחידה התפנתה' : 'ההזמנה שוחזרה') + (hadEdits ? '. שינויים אחרים בטופס לא נשמרו' : ''), 'ok');
     if (b.source === 'booking') Mock.beds24.updateBooking(b);
     else if (b.unit) Mock.beds24.pushCalendar(U.range(b.from, U.diff(b.from, b.to)).map(d => ({ unit: +b.unit, date: d, numAvail: st === 'cancelled' ? 1 : 0 })));
+  }
+
+  // A new extra unit of this order: same guest, dates and terms as the first unit.
+  function draft(unit, adults) {
+    if (!F.groupId) F.groupId = U.uid('grp');
+    return Store.blank({ kind: 'stay', unit, from: F.from, to: F.to, adults, children: 0, groupId: F.groupId,
+      guest: U.clone(F.guest), guestId: F.guestId, source: F.source, origin: F.origin, lang: F.lang, vatExempt: F.vatExempt, agent: F.agent,
+      checkinTime: F.checkinTime, checkoutTime: F.checkoutTime, depositPct: F.depositPct, status: F.status === 'cancelled' ? 'confirmed' : F.status,
+      reminders: { confirm: false, deposit: false, arrival: false, checkin: false, review: false } });
+  }
+  // "כל המתחם": the order takes all seven units for the same dates. If the compound has its own
+  // price, it is split between the units (each unit gets a manual price) so the order adds up to it.
+  function wholeCompound() {
+    const all = Store.UNITS;
+    F.unit = all[0].id; delete F.priceOverride; F.priceOverride = null;
+    G = all.slice(1).map(u => draft(u.id, 0));
+    const pl = Store.plan(F), ds = F.to > F.from ? U.range(F.from, U.diff(F.from, F.to)) : [];
+    const whole = ds.reduce((s, d) => s + Store.price(pl, 0, d), 0);
+    const items = [F, ...G], own = items.map(x => Store.totals(x).lodging), sum = own.reduce((a, c) => a + c, 0);
+    if (whole && sum && whole !== sum) {
+      let left = whole;
+      items.forEach((x, i) => { const v = i === items.length - 1 ? left : Math.round(whole * own[i] / sum); x.priceOverride = v; left -= v; });
+    }
+    const busy = items.filter(x => clashes(x).length).map(x => x.unit);
+    render();
+    U.toast(busy.length ? `כל המתחם: ${busy.length === 1 ? `יחידה ${busy[0]} תפוסה` : `יחידות ${busy.join(', ')} תפוסות`} בתאריכים האלה, ולכן אי אפשר לשמור כך` : `נבחרו כל 7 היחידות${whole && sum && whole !== sum ? `, במחיר לכל המתחם: ${U.money(whole)}` : ''}. את מספר האורחים בכל יחידה מעדכנים בריבוע שלה`, busy.length ? 'err' : 'ok');
   }
 
   // A field of one of the extra units changed. Only that unit's box is touched, so the page never jumps.
@@ -683,6 +709,7 @@ const Booking = (() => {
       if (e.target.id === 'cust-q') { custSearch(e.target.value); return; }
       if (e.target.dataset.gk) { gInput(e.target); return; }
       const k = e.target.dataset.k; if (!k) return;
+      if (k === 'unit' && e.target.value === 'all') { wholeCompound(); return; }
       let v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
       if (e.target.type === 'date' && !v) return; // half-typed date: wait for a whole one
       if (k === 'unit') v = v ? +v : null;
@@ -730,9 +757,10 @@ const Booking = (() => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.a === 'save') save();
       else if (b.dataset.a === 'back') leave('board');
-      else if (b.dataset.a === 'cancel') setStatus('cancelled');
+      else if (b.dataset.a === 'cancel') App.dialog('ביטול ההזמנה', `<p>לבטל את ההזמנה של <b>${U.esc(F.guest.name)}</b> (${U.dm(F.from)}–${U.dm(F.to)})? היחידה תתפנה למכירה. ההזמנה לא נמחקת, ואפשר לשחזר אותה.</p>`, [{ label: 'ביטול ההזמנה', cls: 'danger', fn: () => { setStatus('cancelled'); return true; } }]);
       else if (b.dataset.a === 'restore') setStatus('confirmed');
-      else if (b.dataset.a === 'delete') { Store.remove(F.id); leave('board'); U.toast('החסימה נמחקה', 'ok'); if (F.unit) Mock.beds24.pushCalendar(U.range(F.from, U.diff(F.from, F.to)).map(d => ({ unit: +F.unit, date: d, numAvail: 1 }))); }
+      // Nothing is ever deleted: a block is cancelled (after asking), stays in the data and can be restored.
+      else if (b.dataset.a === 'delete') App.dialog('ביטול החסימה', `<p>לבטל את החסימה${F.unit ? ` של יחידה ${F.unit}` : ''} (${U.dm(F.from)}–${U.dm(F.to)})? היחידה תיפתח למכירה. החסימה לא נמחקת, ואפשר לשחזר אותה מרשימת ההזמנות בדוחות.</p>`, [{ label: 'ביטול החסימה', cls: 'danger', fn: () => { setStatus('cancelled'); return true; } }]);
       else if (b.dataset.add) {
         const id = root.querySelector('#add-pick').value;
         const a = id === '__custom' ? { id: 'custom', name: 'תוספת', mode: 'item', price: 0 } : Store.catalog().find(x => x.id === id);
@@ -754,10 +782,7 @@ const Booking = (() => {
         if (!F.groupId) F.groupId = U.uid('grp');
         const probe = u => clashes({ id: '__probe', kind: 'stay', status: 'confirmed', unit: u.id, from: F.from, to: F.to }).length === 0;
         const free = Store.UNITS.find(u => +F.unit !== u.id && !G.some(x => +x.unit === u.id && x.from < F.to && F.from < x.to) && probe(u));
-        G.push(Store.blank({ kind: 'stay', unit: free ? free.id : null, from: F.from, to: F.to, adults: 2, children: 0, groupId: F.groupId,
-          guest: U.clone(F.guest), guestId: F.guestId, source: F.source, origin: F.origin, lang: F.lang, vatExempt: F.vatExempt, agent: F.agent,
-          checkinTime: F.checkinTime, checkoutTime: F.checkoutTime, depositPct: F.depositPct, status: F.status === 'cancelled' ? 'confirmed' : F.status,
-          reminders: { confirm: false, deposit: false, arrival: false, checkin: false, review: false } }));
+        G.push(draft(free ? free.id : null, 2));
         grpBox(); summary();
         U.toast(free ? `נוספה יחידה ${G.length + 1} להזמנה (יחידה ${free.id} פנויה בתאריכים האלה). אפשר לשנות תאריכים ויחידה בריבוע שלה` : 'נוספה יחידה להזמנה. אין יחידה פנויה בתאריכים האלה, אפשר לשנות תאריכים', free ? 'ok' : 'err');
       }

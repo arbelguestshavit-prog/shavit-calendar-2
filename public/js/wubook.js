@@ -113,15 +113,17 @@
   const nextDay = d => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
 
   /* ---------- reservation -> what our calendar needs ---------- */
-  function parse(r) {
+  // VAT rate from the settings (falls back to 18%).
+  const vatOf = st => { const v = st && st.settings && st.settings.vatPct; return v != null && v !== '' && !isNaN(+v) ? +v / 100 : VAT; };
+  function parse(r, vat = VAT) {
     const vatIncluded = !(r.channel_data && r.channel_data.vat_included === false);
     const isBooking = +r.id_channel === BOOKING_CHANNEL;
     const exempt = !!r.customer_country && String(r.customer_country).toUpperCase() !== 'IL';
     // The price incl. VAT. Net prices sent with agorot (price / 1.18) come back as e.g. 1300.01: snap to the shekel.
-    const g0 = vatIncluded ? r2(r.amount) : r2(r.amount * (1 + VAT));
+    const g0 = vatIncluded ? r2(r.amount) : r2(r.amount * (1 + vat));
     const gross = Math.abs(g0 - Math.round(g0)) <= 0.05 ? Math.round(g0) : g0;
-    const total = exempt ? r2(gross / (1 + VAT)) : gross;
-    const beforeVat = exempt ? total : r2(gross / (1 + VAT));
+    const total = exempt ? r2(gross / (1 + vat)) : gross;
+    const beforeVat = exempt ? total : r2(gross / (1 + vat));
     const units = r.booked_rooms.map(b => unitOf(b.room_id));
     const occ = Object.fromEntries((r.rooms_occupancies || []).map(o => [unitOf(o.id), +o.occupancy]));
     // Share of the amount per room, by the room's own nightly prices.
@@ -148,7 +150,7 @@
      Same rcode twice -> ignored. Cancel -> status "cancelled" (kept). Modification -> the same booking is updated. */
   function importReservation(st, r, { Core, newId, nowText, nowIso }) {
     const C = Core.make(() => st);
-    const p = parse(r);
+    const p = parse(r, vatOf(st));
     const seen = st.wubookSeen = st.wubookSeen || {};
     const key = `${p.rcode}:${r.status}`;
     if (seen[key]) return { action: 'duplicate', rcode: p.rcode, text: `הזמנה ${p.rcode} כבר התקבלה, לא נכנסה שוב` };
@@ -185,6 +187,9 @@
       const u = Core.UNITS.find(y => y.id === x.unit), n = Math.max(1, Math.min(u.max, Math.ceil(left / (rooms.length - i))));
       left -= n; return { adults: n, children: 0 };
     });
+    // "כל המתחם" is all or nothing: if even one unit is taken, no unit is held and the whole order waits in the parking.
+    const wholeClash = whole && p.status !== 'cancelled' ? rooms.map((x, i) => ({ unit: x.unit, c: C.conflicts(x.unit, p.from, p.to, existing[i] && existing[i].id).filter(o => !existing.includes(o))[0] })).find(y => y.c) : null;
+    if (wholeClash) alerts.push(`התנגשות: הזמנה ${p.rcode} על כל המתחם, אבל יחידה ${wholeClash.unit} תפוסה (${wholeClash.c.guest && wholeClash.c.guest.name}). לא נתפסה אף יחידה, וכל ההזמנה מחכה בחניה`);
     rooms.forEach((x, i) => {
       let b = existing[i];
       const isNew = !b;
@@ -202,7 +207,11 @@
       });
       const oldUnit = b.unit;
       const want = isNew || !b.unit ? x.unit : (p.modifiedFrom ? x.unit : b.unit);
-      if (want && C.conflicts(want, b.from, b.to, b.id).length && b.status !== 'cancelled') {
+      if (wholeClash) {
+        b.unit = null;
+        b.overbooked = { at: nowIso, wanted: want, whole: true, with: wholeClash.c.guest && wholeClash.c.guest.name, rcode: p.rcode };
+        log(b, `⚠ כל המתחם: יחידה ${wholeClash.unit} תפוסה, ולכן כל ההזמנה בחניה (דמה)`);
+      } else if (want && C.conflicts(want, b.from, b.to, b.id).length && b.status !== 'cancelled') {
         const c = C.conflicts(want, b.from, b.to, b.id)[0];
         b.unit = null;
         b.overbooked = { at: nowIso, wanted: want, with: c.guest && c.guest.name, rcode: p.rcode };
@@ -238,7 +247,7 @@
         days.push({ avail: booked ? 0 : 1, no_ota: 0 });
         cl.push(r.closed && !booked ? { closed: 1 } : { closed: 0 });
         const guest = C.price('booking', u, d);
-        pr.push(r2(guest / (1 + VAT)));
+        pr.push(r2(guest / (1 + vatOf(st))));
         explain.push({ unit: u, date: d, state: booked ? 'תפוס ע״י אורח' : r.closed ? 'סגור למכירה' : 'פנוי', avail: booked ? 0 : 1, closed: r.closed && !booked ? 1 : 0, guestPrice: guest, netPrice: r2(guest / (1 + VAT)) });
       }
       availRooms.push({ id: ROOMS[u], days });

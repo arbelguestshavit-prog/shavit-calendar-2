@@ -178,16 +178,17 @@ const Store = (() => {
 
   let S;
   function load() {
-    try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S.v === 5) { for (const b of S.bookings) if (!b.rates) freeze(b); return; } } } catch (e) { /* storage off */ }
+    try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S.v === 5) { for (const b of S.bookings) if (!b.rates) freeze(b); Core.numberBookings(S); return; } } } catch (e) { /* storage off */ }
     S = seed(); finishSeed(); // older demo data is replaced, it was all sample data anyway
   }
   // Past sample bookings are marked fully paid (needs prices, so runs after S exists).
   function finishSeed() {
     for (const b of S.bookings) freeze(b);
+    Core.numberBookings(S);
     for (const b of S.bookings) if (b._paidFull) { delete b._paidFull; const t = totals(b); b.payments = [{ amount: t.total, at: U.dmy(b.from), method: b.source === 'booking' ? 'בוקינג' : 'אשראי', ref: '' }]; }
   }
   function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage off */ } }
-  function save() { saveLocal(); if (remote) schedulePush(); }
+  function save() { Core.numberBookings(S); saveLocal(); if (remote) schedulePush(); }
   function reset() {
     S = seed(); finishSeed(); saveLocal();
     if (remote) return api('POST', '/api/import', { state: S, force: true }).then(refresh);
@@ -245,7 +246,8 @@ const Store = (() => {
   async function refresh() {
     const st = await api('GET', '/api/state');
     S = Object.assign({ v: 5, apiLog: [] }, st.state);
-    synced = snap(S); saveLocal();
+    synced = snap(S);
+    if (Core.numberBookings(S)) save(); else saveLocal(); // bookings that arrived without a number get one
     return true;
   }
   // Called once at start-up: if our server answers, switch to server mode.

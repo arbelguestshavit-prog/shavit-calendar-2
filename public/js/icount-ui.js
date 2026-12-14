@@ -7,6 +7,7 @@ const IcountUI = (() => {
     totals: b => Store.totals(b),
     now: U.now,
     baseUrl: () => location.href.split('#')[0],
+    floor: { get: () => { try { return +localStorage.getItem('shavit-doc-floor') || 0; } catch (e) { return 0; } }, set: v => { try { localStorage.setItem('shavit-doc-floor', v); } catch (e) { /* storage off */ } } },
     log: e => { const S = Store.state; S.apiLog.unshift(e); S.apiLog.length = Math.min(S.apiLog.length, 120); },
   });
   const SALE = { open: 'ממתין לתשלום', paid: 'שולם (דמה)', failed: 'נכשל (דמה)' };

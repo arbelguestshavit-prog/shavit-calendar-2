@@ -88,22 +88,42 @@ const Board = (() => {
   async function moveTo(b, unit, from) {
     const nights = U.diff(b.from, b.to);
     const to = U.add(from, nights);
+    const datesMove = from !== b.from, where = u => u ? 'יחידה ' + u : 'חניה';
+    // Bookings that must not be moved by a drag. They can still be changed, on purpose, on the booking page.
+    if (b.kind === 'stay') {
+      const lock = b.status === 'checkedout' ? 'ההזמנה כבר יצאה' : b.to <= U.today() ? 'זאת הזמנה מהעבר'
+        : b.status === 'checkedin' && datesMove ? 'האורחים כבר נכנסו, אי אפשר להזיז תאריכים (אפשר להחליף יחידה)'
+        : ShavitCore.isChannel(b) && datesMove ? 'הזמנה שהגיעה מערוץ (בוקינג/וובוק): תאריכים משנים רק בערוץ. אפשר להחליף יחידה' : '';
+      if (lock) { U.toast(`אי אפשר להזיז בגרירה: ${lock}. לשינוי מכוון פותחים את דף ההזמנה`, 'err'); return; }
+    }
     if (unit) {
       const c = Store.conflicts(unit, from, to, b.id);
       if (c.length) { U.toast(`יחידה ${unit} תפוסה (${U.esc(c[0].guest.name)}). אפשר להעביר קודם את ההזמנה השנייה לחניה.`, 'err'); return; }
       const u = Store.UNITS.find(x => x.id === unit);
       if (b.kind === 'stay' && (+b.adults || 0) + (+b.children || 0) > u.max) { U.toast(`אי אפשר להעביר: ביחידה ${unit} יש מקום לעד ${u.max} אנשים, ובהזמנה ${(+b.adults || 0) + (+b.children || 0)}`, 'err'); return; }
     }
-    const was = `${b.unit ? 'יחידה ' + b.unit : 'חניה'} ${U.dm(b.from)}`;
-    const before = Store.totals(b).total;
-    Object.assign(b, { unit, from, to });
-    const after = Store.totals(b).total;
-    b.log.push({ at: U.now(), text: `הועברה מ${was} אל ${unit ? 'יחידה ' + unit : 'חניה'} ${U.dm(from)}` });
-    Store.upsert(b);
-    render();
-    U.toast(unit ? `${b.guest.name} הועברו ליחידה ${unit}, ${U.dm(from)}–${U.dm(to)}` : `${b.guest.name} בחניה`, 'ok');
-    if (unit && after !== before) U.toast(`המחיר השתנה לפי התאריכים או היחידה החדשים: ${U.money(before)} ← ${U.money(after)}. אפשר לקבוע מחיר ידני בדף ההזמנה.`, '');
-    if (b.source === 'booking' && unit) Mock.beds24.updateBooking(b);
+    const next = Object.assign(U.clone(b), { unit, from, to });
+    const before = Store.totals(b).total, after = Store.totals(next).total;
+    if (b.kind === 'stay' && (b.invoices || []).length && after !== before) { U.toast(`אי אפשר להזיז בגרירה: כבר הופקה חשבונית להזמנה, וההזזה משנה את המחיר (${U.money(before)} ← ${U.money(after)}). שנו בדף ההזמנה`, 'err'); return; }
+    const rules = unit && b.kind === 'stay' ? Store.checkStay(next).filter(([lv, code]) => lv === 'warn' && ShavitCore.RULE_CODES.includes(code)) : [];
+    const apply = () => {
+      const was = `${where(b.unit)} ${U.dm(b.from)}`;
+      Object.assign(b, { unit, from, to });
+      b.log.push({ at: U.now(), text: `הועברה מ${was} אל ${where(unit)} ${U.dm(from)}${after !== before ? `, המחיר השתנה מ-${U.money(before)} ל-${U.money(after)}` : ''}${rules.length ? ' (אושרה חריגה מכללי הימים)' : ''}` });
+      Store.keep(b); Store.upsert(b);
+      render();
+      U.toast(unit ? `${b.guest.name} הועברו ל${where(unit)}, ${U.dm(from)}–${U.dm(to)}` : `${b.guest.name} בחניה`, 'ok');
+      if (b.source === 'booking' && unit) Mock.beds24.updateBooking(b);
+      return true;
+    };
+    // Always ask first, and show exactly what changes.
+    App.dialog(b.kind === 'block' ? 'להזיז את החסימה?' : 'להזיז את ההזמנה?', `
+      <p><b>${U.esc(b.guest.name || '')}</b>${b.num ? ` · הזמנה ${b.num}` : ''}</p>
+      <dl class="sum"><dt>עכשיו</dt><dd>${where(b.unit)} · ${U.dm(b.from)}–${U.dm(b.to)}</dd><dt>אחרי ההזזה</dt><dd><b>${where(unit)} · ${U.dm(from)}–${U.dm(to)}</b></dd>
+      ${b.kind === 'stay' ? `<dt>מחיר</dt><dd>${after !== before ? `<b>${U.money(before)} ← ${U.money(after)}</b>` : `${U.money(before)}, בלי שינוי`}</dd>` : ''}</dl>
+      ${after !== before ? '<p class="msg warn">המחיר משתנה לפי התאריכים או היחידה החדשים. אפשר לקבוע מחיר ידני בדף ההזמנה.</p>' : ''}
+      ${rules.map(r => `<p class="msg warn">${U.esc(r[2])}</p>`).join('')}${rules.length ? '<p>ההזזה עוברת על כללי הימים. להזיז בכל זאת?</p>' : ''}`,
+      [{ label: rules.length ? 'להזיז בכל זאת' : 'הזזה', cls: rules.length ? 'danger' : 'pri', fn: apply }]);
   }
 
   function targetAt(x, y) {
@@ -262,6 +282,8 @@ const Board = (() => {
     const b = Store.get(pop.id); if (!b) return;
     if (b.status === 'cancelled' && st !== 'cancelled' && b.unit && Store.conflicts(+b.unit, b.from, b.to, b.id).length) { U.toast('היחידה כבר תפוסה בתאריכים האלה, אי אפשר לשחזר', 'err'); showPop(b.id, pop.anchor); return; }
     if (st === 'cancelled') return popAction('cancel');
+    const early = Store.checkStay(Object.assign({}, b, { status: st })).find(i => i[0] === 'err' && i[1] === 'early');
+    if (early) { U.toast(early[2], 'err'); render(); return; }
     const was = b.status;
     b.status = st; b.log.push({ at: U.now(), text: `סטטוס שונה מ״${ST[was]}״ ל״${ST[st]}״` });
     Store.keep(b); Store.save(); render();
@@ -337,5 +359,5 @@ const Board = (() => {
       ${meals.length ? `<h3>ללא לינה</h3><ul class="dl">${meals.map(b => `<li><a href="#booking-${b.id}">${U.esc(b.guest.name)}</a> · ${(+b.adults || 0) + (+b.children || 0)} אנשים</li>`).join('')}</ul>` : ''}`;
   }
 
-  return { mount, render };
+  return { mount, render, moveTo };
 })();

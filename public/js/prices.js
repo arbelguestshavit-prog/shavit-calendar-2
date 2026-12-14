@@ -157,6 +157,7 @@ const Prices = (() => {
       <div class="below">
         <button class="out" data-act="bulk">עדכון גורף</button>
         <button class="out" data-act="periods">מחירונים בין תאריכים</button>
+        <button class="out" data-act="whole">מחיר לכל המתחם</button>
         <button class="out ${V.showRules ? 'on' : ''}" data-act="rules">${V.showRules ? 'הסתרת הגבלות בתאים' : 'הצגת הגבלות בתאים'}</button>
         <button class="out ${V.multi ? 'on' : ''}" data-act="multi">${V.multi ? 'סיום בחירה מרובה' : 'בחירה מרובה'}</button>
         <span class="hint">${V.multi ? 'לוחצים על תאים כדי לסמן אותם, ואז קובעים מחיר או סוגרים לכולם' : 'בכל תא: סגור למכירה, אין כניסה, אין יציאה, מינימום ומקסימום לילות. לחיצה על שטח ריק בתא פותחת את כל ההגדרות של היום'}</span>
@@ -327,6 +328,7 @@ const Prices = (() => {
         else if (b.dataset.act === 'discard') { V.pending = {}; render(); U.toast('השינויים בוטלו'); }
         else if (b.dataset.act === 'bulk') bulkDialog();
         else if (b.dataset.act === 'periods') periodsDialog();
+        else if (b.dataset.act === 'whole') wholeDialog();
         else if (b.dataset.act === 'rules') { V.showRules = !V.showRules; render(); }
         else if (b.dataset.act === 'multi') { V.multi = !V.multi; V.sel.clear(); render(); }
         else if (b.dataset.sb) selAction(b.dataset.sb);
@@ -384,6 +386,21 @@ const Prices = (() => {
     applyTo(cells, ch);
     render();
     U.toast(`עודכנו ${cells.length} תאים. לא לשכוח ״שמירה״`, 'ok');
+  }
+
+  // "כל המתחם" can have its own nightly price. Empty = the sum of the seven units.
+  function wholeDialog() {
+    const w = Store.state.settings.wholePrice || [], d = U.today();
+    const sum = Store.UNITS.reduce((s, u) => s + Store.price('direct', u.id, d), 0);
+    const f = (i, l) => `<label>${l}<input type="number" min="0" inputmode="numeric" id="wp-${i}" value="${+w[i] || ''}" placeholder="סכום היחידות"></label>`;
+    const dl = App.dialog('מחיר לכל המתחם', `<p>מחיר ללילה כשמזמינים את כל 7 היחידות יחד, במחירון הישיר. שדה ריק: סכום המחירים של כל היחידות (היום זה ${U.money(sum)}).</p>
+      <div class="fgrid">${f(0, 'לילה רגיל (א׳–ד׳, מוצ״ש)')}${f(1, 'ליל חמישי')}${f(2, 'ליל שישי')}</div>
+      <p class="muted">מחיר שהוקלד בטבלה לתאריך מסוים בשורת ״כל המתחם״ גובר על המחיר הזה. הזמנות קיימות לא משתנות.</p>`,
+      [{ label: 'שמירה', cls: 'pri', fn: () => {
+        const v = [0, 1, 2].map(i => Math.max(0, +dl.querySelector('#wp-' + i).value || 0));
+        Store.state.settings.wholePrice = v.some(Boolean) ? v : null;
+        Store.save(); render(); U.toast(v.some(Boolean) ? 'המחיר לכל המתחם נשמר' : 'כל המתחם חזר לסכום היחידות', 'ok'); return true;
+      } }]);
   }
 
   return { mount, render: () => render(), discard() { V.pending = {}; }, get pendingCount() { return Object.keys(V.pending).length; } };
