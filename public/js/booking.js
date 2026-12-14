@@ -3,6 +3,11 @@ const Booking = (() => {
   let root, F = null, orig = null;
   // Other units in the same order, edited right here on the page (drafts until saved). GRM: saved ones the user removed.
   let G = [], GRM = [], origG = '[]';
+  // Unsaved-changes tracking. Fields that are saved on the spot (payments, documents, log...) do not count.
+  const LIVE = ['payments', 'card', 'cardRequest', 'invoices', 'signature', 'log', 'files', 'cards', 'requests', 'charges', 'icount'];
+  let snap = '', left = true;
+  const sig = () => JSON.stringify([Object.assign({}, F, Object.fromEntries(LIVE.map(k => [k, 0]))), G, GRM.length]);
+  function leave(h) { left = true; App.go(h); }
   const SRC = Store.SOURCES;
   const STATUS = Store.STATUSES;
   const KIND = { stay: 'לינה', meal: 'ללא לינה (ארוחות בלבד)', block: 'חסימת יחידה' };
@@ -39,11 +44,16 @@ const Booking = (() => {
   function s(o, path, v) { const ks = path.split('.'); const last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v; }
 
   function open(id, preset) {
-    if (id === 'new') { F = Store.blank(preset || {}); orig = null; }
-    else { const b = Store.get(id); if (!b) { U.toast('ההזמנה לא נמצאה', 'err'); App.go('board'); return; } F = Object.assign(Store.EXTRA(), U.clone(b)); orig = Object.assign(Store.EXTRA(), U.clone(b)); }
+    if (id === 'new') {
+      F = Store.blank(preset || {}); orig = null;
+      // No unit asked for: start on the first unit that is free on these dates, not on a taken one.
+      if (!(preset && 'unit' in preset) && F.kind === 'stay') { const free = Store.UNITS.find(u => !Store.conflicts(u.id, F.from, F.to).length); if (free) F.unit = free.id; }
+    }
+    else { const b = Store.get(id); if (!b) { U.toast('ההזמנה לא נמצאה', 'err'); leave('board'); return; } F = Object.assign(Store.EXTRA(), U.clone(b)); orig = Object.assign(Store.EXTRA(), U.clone(b)); }
     G = F.groupId && !F.isNew ? Store.state.bookings.filter(x => x.groupId === F.groupId && x.id !== F.id && Store.active(x)).sort((a, z) => (a.createdAt || '').localeCompare(z.createdAt || '')).map(x => Object.assign(Store.EXTRA(), U.clone(x))) : [];
     GRM = []; origG = JSON.stringify(G);
     render();
+    snap = sig(); left = false;
   }
 
   /* ---- reminders (texts are samples) ---- */
@@ -182,7 +192,9 @@ const Booking = (() => {
   }
 
   function warnings() {
-    return issues(F).map(([level, , msg]) => [level, msg]);
+    const out = issues(F).map(([level, , msg]) => [level, msg]);
+    if (F.kind === 'stay' && !F.unit && (F.priceOverride == null || F.priceOverride === '')) out.push(['warn', 'בלי יחידה אין מחיר לינה, ולכן הסכום ולינק התשלום יוצאים ₪0. בחרו יחידה, או הקלידו ״מחיר לינה ידני״.']);
+    return out;
   }
 
   /* Checks for one unit of the order. Clashes with the other units of the same order are
@@ -484,7 +496,7 @@ const Booking = (() => {
     F.log.push({ at: U.now(), text });
     const b = !F.isNew && Store.get(F.id);
     if (!b) return;
-    for (const k of ['payments', 'card', 'cardRequest', 'invoices', 'signature', 'log', 'files', 'cards', 'requests', 'charges']) b[k] = U.clone(F[k] ?? null);
+    for (const k of LIVE) if (k !== 'icount' || F.icount) b[k] = U.clone(F[k] ?? null);
     Store.save();
   }
 
@@ -622,7 +634,7 @@ const Booking = (() => {
     GRM = []; G = G.map(x => Object.assign(Store.EXTRA(), U.clone(x))); origG = JSON.stringify(G);
     if (pushes.length) Mock.beds24.pushCalendar(pushes);
     U.toast(isNew ? 'ההזמנה נוצרה' : 'השינויים נשמרו', 'ok');
-    if (after) after(b); else App.go('board');
+    if (after) after(b); else leave('board');
     // Side effects, all mocked.
     if (b.kind === 'stay' && b.unit) {
       if (b.source === 'booking') Mock.beds24.updateBooking(b);
@@ -634,13 +646,16 @@ const Booking = (() => {
     }
   }
 
+  // Cancel / restore act on the saved booking only. Edits typed in the form and not saved are not written.
   async function setStatus(st) {
-    F.status = st; log(st === 'cancelled' ? 'ההזמנה בוטלה' : 'ההזמנה שוחזרה');
-    if (st === 'confirmed' && F.unit && Store.conflicts(+F.unit, F.from, F.to, F.id).length) { F.status = 'cancelled'; return U.toast('היחידה כבר תפוסה, אי אפשר לשחזר. אפשר לשנות יחידה או תאריכים', 'err'); }
-    Store.upsert(F); App.go('board');
-    U.toast(st === 'cancelled' ? 'ההזמנה בוטלה והיחידה התפנתה' : 'ההזמנה שוחזרה', 'ok');
-    if (F.source === 'booking') Mock.beds24.updateBooking(F);
-    else if (F.unit) Mock.beds24.pushCalendar(U.range(F.from, U.diff(F.from, F.to)).map(d => ({ unit: +F.unit, date: d, numAvail: st === 'cancelled' ? 1 : 0 })));
+    const b = Store.get(F.id); if (!b) return;
+    if (st === 'confirmed' && b.unit && Store.conflicts(+b.unit, b.from, b.to, b.id).length) return U.toast('היחידה כבר תפוסה, אי אפשר לשחזר כך. שנו יחידה או תאריכים, בחרו סטטוס ״מאושרת״ ושמרו', 'err');
+    const hadEdits = sig() !== snap;
+    b.status = st; (b.log = b.log || []).push({ at: U.now(), text: st === 'cancelled' ? 'ההזמנה בוטלה' : 'ההזמנה שוחזרה' });
+    Store.upsert(b); leave('board');
+    U.toast((st === 'cancelled' ? 'ההזמנה בוטלה והיחידה התפנתה' : 'ההזמנה שוחזרה') + (hadEdits ? '. שינויים אחרים בטופס לא נשמרו' : ''), 'ok');
+    if (b.source === 'booking') Mock.beds24.updateBooking(b);
+    else if (b.unit) Mock.beds24.pushCalendar(U.range(b.from, U.diff(b.from, b.to)).map(d => ({ unit: +b.unit, date: d, numAvail: st === 'cancelled' ? 1 : 0 })));
   }
 
   // A field of one of the extra units changed. Only that unit's box is touched, so the page never jumps.
@@ -668,6 +683,7 @@ const Booking = (() => {
       if (e.target.dataset.gk) { gInput(e.target); return; }
       const k = e.target.dataset.k; if (!k) return;
       let v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+      if (e.target.type === 'date' && !v) return; // half-typed date: wait for a whole one
       if (k === 'unit') v = v ? +v : null;
       if (k === 'priceOverride' && v === '') v = null;
       if (k === 'discount' || k === 'infants') v = +v || 0;
@@ -682,7 +698,7 @@ const Booking = (() => {
       }
       if (k === 'from' && F.kind !== 'stay' && F.to <= F.from) F.to = U.add(F.from, 1);
       if (e.target.dataset.re && e.type === 'input' && e.target.tagName !== 'INPUT') render();
-      else if (e.target.dataset.re && (e.target.type === 'checkbox' || e.target.type === 'date')) render();
+      else if (e.target.dataset.re && e.target.type === 'checkbox') render();
       else summary();
     });
     root.addEventListener('change', e => {
@@ -700,18 +716,21 @@ const Booking = (() => {
       }
       if (e.target.dataset.k === 'discountType') { summary(); return; }
       if (e.target.id === 'pay-prov') { Store.state.settings.payProvider = e.target.value; Store.save(); payBox(); return; }
-      if (e.target.dataset.re && e.target.type === 'number') render();
+      // Dates and guest counts re-draw the page only once the field is done (not on every key), so typing is not cut off.
+      if (e.target.dataset.re && (e.target.type === 'number' || e.target.type === 'date')) render();
       if (e.target.dataset.k === 'kind') { if (F.kind === 'block') { F.source = 'phone'; F.reminders = {}; } if (F.kind === 'meal') { F.unit = null; F.to = U.add(F.from, 1); if (!F.addons.length) { const a = Store.catalog().find(x => x.id === 'breakfast'); if (a) F.addons.push(Store.addonLine(a, F)); } } if (F.kind === 'stay' && !F.unit) F.unit = 1; render(); }
     });
+    // A press on a button must not be lost when the field being typed in re-draws the page on blur.
+    root.addEventListener('mousedown', e => { if (e.target.closest('button') && document.activeElement && root.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName)) e.preventDefault(); });
     root.addEventListener('click', e => {
       const ns = e.target.closest('a[data-needsave]');
-      if (ns) { e.preventDefault(); save(saved => App.go('pay-' + saved.id)); return; }
+      if (ns) { e.preventDefault(); save(saved => leave('pay-' + saved.id)); return; }
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.a === 'save') save();
-      else if (b.dataset.a === 'back') App.go('board');
+      else if (b.dataset.a === 'back') leave('board');
       else if (b.dataset.a === 'cancel') setStatus('cancelled');
       else if (b.dataset.a === 'restore') setStatus('confirmed');
-      else if (b.dataset.a === 'delete') { Store.remove(F.id); App.go('board'); U.toast('החסימה נמחקה', 'ok'); if (F.unit) Mock.beds24.pushCalendar(U.range(F.from, U.diff(F.from, F.to)).map(d => ({ unit: +F.unit, date: d, numAvail: 1 }))); }
+      else if (b.dataset.a === 'delete') { Store.remove(F.id); leave('board'); U.toast('החסימה נמחקה', 'ok'); if (F.unit) Mock.beds24.pushCalendar(U.range(F.from, U.diff(F.from, F.to)).map(d => ({ unit: +F.unit, date: d, numAvail: 1 }))); }
       else if (b.dataset.add) {
         const id = root.querySelector('#add-pick').value;
         const a = id === '__custom' ? { id: 'custom', name: 'תוספת', mode: 'item', price: 0 } : Store.catalog().find(x => x.id === id);
@@ -752,5 +771,5 @@ const Booking = (() => {
     });
   }
 
-  return { mount, open, get dirty() { return F && ((orig && JSON.stringify(F) !== JSON.stringify(orig)) || JSON.stringify(G) !== origG || GRM.length > 0); } };
+  return { mount, open, discard() { left = true; }, get dirty() { return !!F && !left && sig() !== snap; } };
 })();

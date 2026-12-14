@@ -15,6 +15,8 @@
   const VAT_PCT = 18;
   const ALLOCATION_OVER = 5000; // ₪, total incl. VAT (owner's rule for the simulation)
   const METHODS = { 'ביט': 'bit', 'מזומן': 'cash', 'אשראי': 'cc' };
+  const DOC_METHODS = Object.assign({ 'צ׳ק': 'cheques', 'העברה בנקאית': 'banktransfer' }, METHODS);
+  const DOC_NAMES = { invrec: 'חשבונית מס קבלה', receipt: 'קבלה', invoice: 'חשבונית מס', refund: 'חשבונית זיכוי' };
   const ASSUMPTIONS = [
     'כל תשובה בנויה כמו ב-API V3: status (true/false) ו-reason, ועוד שדות לפי הפעולה.',
     'לקוח: client/create_or_update מחזיר client_id.',
@@ -144,23 +146,34 @@
       return p;
     }
     // A demo tax invoice / receipt with a running fake number (DEMO-1001, DEMO-1002, ...).
-    function makeDoc(b, items, method, { saleId = null, payId = null } = {}) {
+    function makeDoc(b, items, method, { saleId = null, payId = null, doctype = 'invrec', toName = null, link = true } = {}) {
       const ic = box(b);
       const total = sumItems(items);
       const v = vatSplit(total, !!b.vatExempt);
       const docnum = 'DEMO-' + next('doc', 1000);
-      const doc = { docnum, doctype: 'invrec', name: 'חשבונית מס קבלה', at: now(), items, method, description: describe(b), ...v,
+      const doc = { docnum, doctype, name: DOC_NAMES[doctype] || DOC_NAMES.invrec, toName, at: now(), items, method, description: describe(b), ...v,
         // Owner's rule for the simulation: a booking over 5,000 ₪ (or a document over it) gets an allocation number.
         allocation: totals(b).total > ALLOCATION_OVER || total > ALLOCATION_OVER ? 'DEMO-ALLOC-' + String(next('alloc', 100000000)) : null,
         saleId, payId, status: 'הופק (דמה)', demo: true, doc_url: `${baseUrl()}#demodoc-${docnum}` };
       ic.docs.push(doc);
       // Also listed with the booking's other documents.
-      b.invoices = b.invoices || [];
-      const pi = (b.payments || []).findIndex(p => p.id === payId);
-      b.invoices.push({ id: docnum, pay: pi, doctype: 'invrec', docnum, url: doc.doc_url, demo: true });
-      call('doc/create', { doctype: 'invrec', client_id: ic.clientId, client_name: b.guest.name, lang: 'he', currency_code: 'ILS', vat_type: b.vatExempt ? 'exempt' : 'included', description: doc.description, items, [METHODS[method]]: { sum: total } },
-        { status: true, reason: '', doctype: 'invrec', docnum, doc_url: doc.doc_url, allocation_number: doc.allocation, _demo: true });
+      if (link) {
+        b.invoices = b.invoices || [];
+        const pi = (b.payments || []).findIndex(p => p.id === payId);
+        b.invoices.push({ id: docnum, pay: pi, doctype, docnum, url: doc.doc_url, demo: true });
+      }
+      call('doc/create', { doctype, client_id: ic.clientId, client_name: toName || b.guest.name, lang: 'he', currency_code: 'ILS', vat_type: b.vatExempt ? 'exempt' : 'included', description: doc.description, items, [DOC_METHODS[method] || 'cash']: { sum: total } },
+        { status: true, reason: '', doctype, docnum, doc_url: doc.doc_url, allocation_number: doc.allocation, _demo: true });
       return doc;
+    }
+
+    // One document for a payment that was already recorded elsewhere (booking page, payments screen).
+    // Same running DEMO numbers as every other document, so there is a single series.
+    function issueDoc(b, amount, method, o = {}) {
+      if (!(amount > 0)) return { status: false, reason: 'סכום לא תקין' };
+      const doctype = DOC_NAMES[o.doctype] ? o.doctype : 'invrec';
+      const doc = makeDoc(b, [{ description: o.description || describe(b), unitprice_incvat: amount, quantity: 1 }], method, { payId: o.payId || null, doctype, toName: o.toName || null, link: false });
+      return { status: true, reason: '', doctype, docnum: doc.docnum, doc_url: doc.doc_url, doc };
     }
 
     // 7. Everything iCount-related on one booking, for the screen.
@@ -177,7 +190,7 @@
       return null;
     }
 
-    return { MODE, createOrUpdateClient, createPaymentLink, onPaymentResult, storeCard, chargeStoredCard, createInvoiceReceipt, listForBooking, itemsFor, findSale, findDoc };
+    return { MODE, createOrUpdateClient, createPaymentLink, onPaymentResult, storeCard, chargeStoredCard, createInvoiceReceipt, issueDoc, listForBooking, itemsFor, findSale, findDoc };
   }
 
   root.ShavitICount = { MODE, VAT_PCT, ALLOCATION_OVER, ASSUMPTIONS, vatSplit, make };

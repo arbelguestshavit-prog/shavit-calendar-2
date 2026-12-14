@@ -25,6 +25,14 @@ const Mock = (() => {
       };
     }
   }
+  // Documents: one series for the whole system. Every document, from any screen, goes through the
+  // iCount MOCK layer (DEMO-1001, DEMO-1002, ...) and can be opened as a demo document.
+  out.icount.createDoc = async (b, amount, method, o = {}) => {
+    await delay();
+    const r = IcountUI.IC.issueDoc(b, amount, method, o);
+    if (!r.status) throw new Error(r.reason);
+    return r;
+  };
   // Every calendar change sent to the channel manager is also prepared for WuBook (mock: logged in "לוג וובוק" only).
   const pc = out.beds24.pushCalendar;
   out.beds24.pushCalendar = async changes => {

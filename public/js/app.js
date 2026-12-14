@@ -86,10 +86,12 @@ const App = (() => {
   }
 
   function route() {
-    if (Store.remote && !route.busy) { route.busy = true; Store.pull().then(ch => { route.busy = false; if (ch) render(); }).catch(() => { route.busy = false; }); }
-    render();
+    // Fresh data that arrives a moment later re-draws the screen in place: no jump to the top,
+    // and an open booking form is left alone (it would lose what was typed or preset).
+    if (Store.remote && !route.busy) { route.busy = true; Store.pull().then(ch => { route.busy = false; if (ch) refresh(); }).catch(() => { route.busy = false; }); }
+    render(true);
   }
-  function render() {
+  function render(nav) {
     const h = (location.hash || '#board').slice(1);
     const [name, ...rest] = h.split('-');
     const id = rest.join('-');
@@ -107,16 +109,44 @@ const App = (() => {
     if (key === 'guests') { if (!views.guests) { Guests.mount(el); views.guests = 1; } name === 'guest' ? Guests.card(el, id) : Guests.list(el); }
     if (key === 'reports') { if (!views.reports) { Reports.mount(el); views.reports = 1; } Reports.render(el); }
     document.getElementById('mockcount').textContent = Store.state.apiLog.length || '';
-    window.scrollTo(0, 0);
+    if (nav) window.scrollTo(0, 0);
   }
 
   function go(h) { if (location.hash === '#' + h) route(); else location.hash = h; }
   // Re-draw the current screen with fresh data (the booking page keeps its unsaved form).
-  function refresh() { if (!/^#(booking|pay|demopay)-/.test(location.hash)) render(); }
+  function refresh() {
+    if (/^#(booking|pay|demopay)-/.test(location.hash)) return;
+    // Keep the place: the window and any scrolled table (prices grid, board).
+    const keep = [...document.querySelectorAll('main *')].filter(e => e.scrollLeft || e.scrollTop).map(e => [e.id || e.className, e.scrollLeft, e.scrollTop]);
+    const y = window.scrollY, x = window.scrollX;
+    render(false);
+    for (const [key, l, t] of keep) { const e = key && [...document.querySelectorAll('main *')].find(n => (n.id || n.className) === key); if (e) { e.scrollLeft = l; e.scrollTop = t; } }
+    window.scrollTo(x, y);
+  }
+  // Leaving a screen with unsaved work asks first.
+  let lastHash = location.hash, skipGuard = false;
+  function unsaved() {
+    if (/^#booking-/.test(lastHash) && Booking.dirty) return 'יש בהזמנה שינויים שלא נשמרו.';
+    if (/^#prices/.test(lastHash) && Prices.pendingCount) return `יש ${Prices.pendingCount} שינויי מחיר שלא נשמרו.`;
+    return '';
+  }
+  function onHash() {
+    const to = location.hash;
+    if (skipGuard) { skipGuard = false; lastHash = to; if (onHash.silent) { onHash.silent = false; return; } route(); return; }
+    const msg = to !== lastHash && unsaved();
+    if (msg) {
+      // Go back to where we were, without re-drawing, and ask.
+      skipGuard = true; onHash.silent = true; location.hash = lastHash;
+      dialog('לצאת בלי לשמור?', `<p>${msg} אם תצאו עכשיו, הם יימחקו.</p>`, [{ label: 'יציאה בלי לשמור', cls: 'danger', fn: () => { Booking.discard(); if (Prices.discard) Prices.discard(); skipGuard = true; location.hash = to; return true; } }]);
+      return;
+    }
+    lastHash = to; route();
+  }
   function newBooking(o) { preset = o; go('booking-new'); if (location.hash === '#booking-new') { /* handled by route */ } }
 
   {
-    window.addEventListener('hashchange', route);
+    window.addEventListener('hashchange', onHash);
+    window.addEventListener('beforeunload', e => { lastHash = location.hash; if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
     // Label table cells with their column name, for the stacked phone layout.
     new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document.body, { childList: true, subtree: true });
     document.addEventListener('click', e => { const i = e.target.closest('.range input'); if (i && i.showPicker) try { i.showPicker(); } catch (err) { /* native picker opens anyway on touch */ } });
@@ -153,7 +183,7 @@ const App = (() => {
     // If our server answers, switch to server mode (D1) and redraw with its data.
     Store.connect().then(on => {
       const m = document.getElementById('mode');
-      if (on) { m.textContent = 'מחובר לשרת: הנתונים נשמרים במסד הנתונים'; m.classList.add('on'); render(); }
+      if (on) { m.textContent = 'מחובר לשרת: הנתונים נשמרים במסד הנתונים'; m.classList.add('on'); if (/^#booking-new/.test(location.hash)) { /* keep the open new-booking form */ } else render(false); }
       // Pick up bookings that came from Booking.com or payments made through the link.
       if (on) setInterval(() => { if (!document.querySelector('dialog[open]') && document.visibilityState === 'visible') Store.pull().then(ch => { if (ch) refresh(); }).catch(() => {}); }, 60000);
     });

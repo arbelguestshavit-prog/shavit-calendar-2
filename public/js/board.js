@@ -92,7 +92,7 @@ const Board = (() => {
       const c = Store.conflicts(unit, from, to, b.id);
       if (c.length) { U.toast(`יחידה ${unit} תפוסה (${U.esc(c[0].guest.name)}). אפשר להעביר קודם את ההזמנה השנייה לחניה.`, 'err'); return; }
       const u = Store.UNITS.find(x => x.id === unit);
-      if ((+b.adults || 0) + (+b.children || 0) > u.max) U.toast(`שימו לב: ביחידה ${unit} יש מקום ל-${u.max} אנשים`, 'err');
+      if (b.kind === 'stay' && (+b.adults || 0) + (+b.children || 0) > u.max) { U.toast(`אי אפשר להעביר: ביחידה ${unit} יש מקום לעד ${u.max} אנשים, ובהזמנה ${(+b.adults || 0) + (+b.children || 0)}`, 'err'); return; }
     }
     const was = `${b.unit ? 'יחידה ' + b.unit : 'חניה'} ${U.dm(b.from)}`;
     Object.assign(b, { unit, from, to });
@@ -233,7 +233,7 @@ const Board = (() => {
         <dt>תאריכים</dt><dd>${U.dayLabel(b.from)} ${U.esc(b.checkinTime || '')} עד ${U.dayLabel(b.to)} ${U.esc(b.checkoutTime || '')}</dd>
         <dt>אורחים</dt><dd>${+b.adults || 0} מבוגרים${+b.children ? `, ${+b.children} ילדים` : ''}${+b.infants ? `, ${+b.infants} תינוקות` : ''}</dd>
         <dt>מקור</dt><dd>${U.esc(Store.SOURCES[b.source].label)}${b.origin && b.origin !== Store.SOURCES[b.source].label ? ' · ' + U.esc(b.origin) : ''}</dd>
-        <dt>כסף</dt><dd>סה״כ ${U.money(t.total)} · שולם ${U.money(t.paid)} · <b>יתרה ${U.money(t.balance)}</b></dd>
+        <dt>כסף</dt><dd>${b.kind === 'stay' && !b.unit && b.priceOverride == null ? '<small>בלי יחידה עדיין אין מחיר לינה</small> · ' : ''}סה״כ ${U.money(t.total)} · שולם ${U.money(t.paid)} · <b>יתרה ${U.money(t.balance)}</b></dd>
         ${b.notes ? `<dt>הערות</dt><dd>${U.esc(b.notes)}</dd>` : ''}
       </dl>
       <label class="pst">סטטוס<select id="pop-st">${Object.entries(ST).map(([k, v]) => `<option value="${k}" ${k === b.status ? 'selected' : ''}>${U.esc(v)}</option>`).join('')}</select></label>

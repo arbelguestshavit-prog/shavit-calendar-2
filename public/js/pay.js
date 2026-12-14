@@ -20,6 +20,17 @@ const Pay = (() => {
   function fill() {
     for (const k of ['cards', 'requests', 'charges', 'payments', 'invoices', 'log']) if (!Array.isArray(B[k])) B[k] = [];
   }
+  // An amount above what is left to pay needs a second, deliberate press.
+  let overOk = null;
+  function overCheck(b, amt) {
+    const bal = Math.max(0, Store.totals(b).balance);
+    if (amt <= bal) return true;
+    const k = b.id + '|' + amt;
+    if (overOk === k) { overOk = null; return true; }
+    overOk = k;
+    U.toast(`שימו לב: ${U.money(amt)} זה יותר מהיתרה בהזמנה (${U.money(bal)}). אם זה בכוונה, לחצו שוב על הכפתור`, 'err');
+    return false;
+  }
   function persist(text) {
     if (text) B.log.push({ at: U.now(), text });
     Store.save();
@@ -172,6 +183,7 @@ const Pay = (() => {
       const amt = +val('#c-amt'), n = +val('#c-n'), type = +val('#c-type'), cid = val('#c-card'), doc = val('#c-doc');
       if (!(amt > 0)) return U.toast('סכום לא תקין', 'err');
       if (n > 1 && type === 1) return U.toast('לתשלומים בוחרים ״תשלומים שווים״ או ״קרדיט״', 'err');
+      if (!overCheck(b, amt)) return;
       if (cid === 'new') {
         const r = await Mock.zcredit.createSession(b, amt, 'deposit');
         chargeLog('session', amt, null, r.Data.SessionId.slice(0, 10), { payments: n });
@@ -203,6 +215,7 @@ const Pay = (() => {
     if (x === 'request') {
       const req = { id: U.uid('r'), kind: 'pay', at: U.now(), name: val('#r-name'), amount: +val('#r-amt'), maxPayments: +val('#r-n'), creditType: +val('#r-type'), doctype: val('#r-doc'), toName: val('#r-to'), idNo: val('#r-idno'), description: val('#r-desc'), channel: val('#r-ch'), status: 'open' };
       if (!(req.amount > 0)) return U.toast('סכום לא תקין', 'err');
+      if (!overCheck(b, req.amount)) return;
       req.to = req.channel === 'email' ? val('#r-email') : val('#r-phone');
       const link = Store.payUrl(b, 'deposit') + '&r=' + req.id;
       const ok = await send(req.channel, req.to, `שלום ${first()}, בקשת תשלום מצימרים שביט: ${U.money(req.amount)}${req.maxPayments > 1 ? ` (אפשר עד ${req.maxPayments} תשלומים)` : ''}. ${req.description}. לתשלום מאובטח: ${link}`, 'payment_request', 'בקשת תשלום · צימרים שביט');
@@ -260,6 +273,7 @@ const Pay = (() => {
       const amt = +dl.querySelector('#d-amt').value;
       if (!(amt > 0)) { U.toast('סכום לא תקין', 'err'); return false; }
       if (a === 'charge') {
+        if (!overCheck(b, amt)) return false;
         const n = +dl.querySelector('#d-n').value;
         const r = await Mock.zcredit.chargeToken(c, amt, { payments: n, holder: c.holder });
         chargeLog('charge', amt, c, r.ReferenceNumber, { payments: n });
@@ -306,8 +320,9 @@ const Pay = (() => {
       </div><p class="muted" id="mp-ils"></p><p class="muted">השערים לדוגמה. בחיבור האמיתי יילקח השער היציג של בנק ישראל.</p>`,
     [{ label: 'רישום', cls: 'pri', fn: async () => {
       const orig = +dl.querySelector('#mp-amt').value, cur = dl.querySelector('#mp-cur').value, rate = +dl.querySelector('#mp-rate').value || 1;
-      if (!orig) { U.toast('סכום לא תקין', 'err'); return false; }
+      if (!(orig > 0)) { U.toast('הסכום חייב להיות גדול מאפס. החזר כספי עושים ב״זיכוי״ במסך התשלומים, ואז יוצאת חשבונית זיכוי', 'err'); return false; }
       const amount = Math.round(orig * rate);
+      if (!overCheck(b, amount)) return false;
       b.payments.push({ id: U.uid('p'), amount, at: U.now(), method: dl.querySelector('#mp-m').value, ref: dl.querySelector('#mp-ref').value, currency: cur, orig, rate });
       const doc = dl.querySelector('#mp-doc').value;
       if (doc !== 'none' && b.guest.name) {

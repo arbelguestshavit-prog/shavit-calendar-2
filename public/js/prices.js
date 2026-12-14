@@ -386,5 +386,5 @@ const Prices = (() => {
     U.toast(`עודכנו ${cells.length} תאים. לא לשכוח ״שמירה״`, 'ok');
   }
 
-  return { mount, render: () => render(), get pendingCount() { return Object.keys(V.pending).length; } };
+  return { mount, render: () => render(), discard() { V.pending = {}; }, get pendingCount() { return Object.keys(V.pending).length; } };
 })();
