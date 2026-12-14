@@ -22,12 +22,14 @@ const Reports = (() => {
       if (b.kind === 'block') continue;
       if (b.status === 'cancelled') { if (b.from >= first && b.from <= last) cancelled++; continue; }
       const t = Store.totals(b);
+      // What the guest really pays: after the booking discount, and without VAT for a VAT-exempt tourist.
+      const f = t.sub > 0 ? t.total / t.sub : 1, addonRev = t.addonSum * f;
       if (b.from >= first && b.from <= last) {
-        bookings++; addons += t.addonSum; srcs[b.source].addons += t.addonSum;
+        bookings++; addons += addonRev; srcs[b.source].addons += addonRev;
         if (b.kind === 'stay') { srcs[b.source].bookings++; guests += (+b.adults || 0) + (+b.children || 0); }
       }
       if (b.kind !== 'stay' || !b.unit) continue;
-      const len = U.diff(b.from, b.to), per = len ? t.lodging / len : 0;
+      const len = U.diff(b.from, b.to), per = len ? t.lodging * f / len : 0;
       for (let i = 0; i < len; i++) {
         const d = U.add(b.from, i);
         if (d < first || d > last) continue;

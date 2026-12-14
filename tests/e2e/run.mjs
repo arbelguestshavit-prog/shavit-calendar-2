@@ -68,6 +68,10 @@ await step('server mode: a price changed in the grid is saved and sent to Bookin
   await page.waitForSelector('input.pr');
   const cell = page.locator('td.pc[data-u="3"] input.pr').nth(2);
   const date = await page.locator('td.pc[data-u="3"]').nth(2).getAttribute('data-d');
+  const st0 = (await api('/api/state')).state;
+  const hit = st0.bookings.filter(b => b.kind === 'stay' && b.status === 'confirmed' && b.from <= date && date < b.to && b.source !== 'booking');
+  const totalsOf = st => Object.fromEntries(hit.map(b => [b.id, globalThis.ShavitCore.make(() => st).totals(st.bookings.find(x => x.id === b.id)).total]));
+  const before = totalsOf(st0);
   await cell.fill('1234');
   await cell.press('Enter');
   await cell.blur();
@@ -75,6 +79,7 @@ await step('server mode: a price changed in the grid is saved and sent to Bookin
   let ok = false;
   for (let i = 0; i < 20 && !ok; i++) { await page.waitForTimeout(250); const st = (await api('/api/state')).state; ok = (st.ov.direct[`3|${date}`] || {}).price === 1234; }
   assert.ok(ok, 'price stored');
+  assert.deepEqual(totalsOf((await api('/api/state')).state), before, 'existing bookings keep their price (QA #1)');
 });
 
 await step('server mode: day restrictions set right in the grid are saved and enforced on the booking page', async () => {
