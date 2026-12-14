@@ -127,7 +127,7 @@ const IcountUI = (() => {
       <p class="msg warn">מסמך דמה. לא הופק ב-iCount ואין לו תוקף.</p>
       <header><div><h1>${U.esc(d.name)} <span dir="ltr">${U.esc(d.docnum)}</span></h1><p>צימרים שביט, מושב ארבל · ע.מ. 000000000 (דמה)</p></div><div><p>תאריך: ${U.esc(d.at)}</p>${d.allocation ? `<p><b>מספר הקצאה (דמה):</b> <span dir="ltr">${U.esc(d.allocation)}</span></p>` : ''}</div></header>
       <p><b>לכבוד:</b> ${U.esc(b.guest.name)}${b.guest.idNo ? ' · ' + U.esc(b.guest.idNo) : ''} · <b>תיאור:</b> ${U.esc(d.description)}</p>
-      <table class="ptab"><thead><tr><th>פריט</th><th>כמות</th><th>מחיר כולל מע״מ</th></tr></thead><tbody>
+      <table class="ptab"><thead><tr><th>פריט</th><th>כמות</th><th>${d.vatPct ? "מחיר כולל מע״מ" : "מחיר (פטור ממע״מ)"}</th></tr></thead><tbody>
         ${d.items.map(i => `<tr><td>${U.esc(i.description)}</td><td>${i.quantity || 1}</td><td>${m2(i.unitprice_incvat * (i.quantity || 1))}</td></tr>`).join('')}</tbody></table>
       <dl class="sum"><dt>סכום לפני מע״מ</dt><dd>${m2(d.beforeVat)}</dd><dt>${d.vatPct ? `מע״מ ${d.vatPct}%` : 'פטור ממע״מ'}</dt><dd>${m2(d.vat)}</dd><dt class="tot">סה״כ</dt><dd class="tot">${m2(d.total)}</dd></dl>
       <p><b>אמצעי תשלום:</b> ${U.esc(d.method)} · ${m2(d.total)}</p>

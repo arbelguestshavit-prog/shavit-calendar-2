@@ -428,3 +428,12 @@ td.btns{display:flex;flex-wrap:wrap;gap:4px}
 .demodoc .sum{max-width:320px;margin-inline-start:auto}
 .wm{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:110px;font-weight:800;color:var(--bad);opacity:.08;transform:rotate(-24deg);pointer-events:none}
 @media (max-width:900px){.icgrid{grid-template-columns:1fr}}
+/* ---- WuBook mock ---- */
+.wbgrid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px}
+.wbbtns{display:flex;flex-direction:column;gap:8px}
+.wbbtns>button,.wbrow>button{text-align:start}
+.wbrow{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.wbrow label{flex:1;min-width:200px}
+.wbres{margin:12px 0 0;padding-inline-start:18px;font-size:14px}.wbres li.bad{color:var(--bad);font-weight:700}
+.svc.wb-in{background:var(--okbg);color:var(--ok)}.svc.wb-out{background:var(--prisoft);color:var(--pri)}.svc.wb-sys{background:var(--head);color:var(--mute)}
+@media (max-width:900px){.wbgrid{grid-template-columns:1fr}}

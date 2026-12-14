@@ -57,6 +57,7 @@ const Board = (() => {
         </div>
         <button class="save" data-new="1">+ הזמנה חדשה</button>
       </div>
+      ${(() => { const ob = S.bookings.filter(b => b.overbooked && !b.unit && Store.active(b)); return ob.length ? `<p class="msg err big" role="alert">⚠ התנגשות: ${ob.length} הזמנות מהערוץ נכנסו על יחידה תפוסה ולא דרסו אותה. הן בחניה: ${ob.map(b => `<a href="#booking-${b.id}">${U.esc(b.guest.name)} ${U.dm(b.from)} (רצו יחידה ${b.overbooked.wanted})</a>`).join(', ')}</p>` : ''; })()}
       <div class="park" data-park="1">
         <b>הזמנה חונה</b>
         <div class="pchips">${parked.length ? parked.map(b => `<div class="bar chip s-${b.source}" data-bk="${b.id}" tabindex="0" role="button">${icon(b)}<span>${label(b)} · ${U.dm(b.from)} עד ${U.dm(b.to)}</span></div>`).join('') : '<span class="muted">אין הזמנות בחניה</span>'}</div>

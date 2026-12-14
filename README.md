@@ -25,6 +25,13 @@
 - במסמך: לפני מע״מ, מע״מ 18%, סה״כ. הזמנה או מסמך מעל 5,000 ₪: ״מספר הקצאה (דמה)״. בתיאור: מספר ההזמנה ושם האורח.
 - המסך: בראש ״כרטיסי אשראי ותשלומים״ של כל הזמנה, ורשימת מסמכי ותשלומי הדמה גם בדף ההזמנה.
 
+## חיבור וובוק מדומה (MOCK בלבד)
+- `public/js/wubook.js`: `MODE = 'MOCK'` קבוע, אין קוד רשת. נבחר ה-API הישן "Wired" (XML-RPC) כי הוא מתועד שדה אחר שדה; כל ההעברה בפונקציה אחת (makeTransport) כדי שאפשר יהיה להחליף ל-JSON.
+- הזמנות הדמה בנויות בשמות השדות של Wired (reservation_code, status 1/2/3/4/5, date_arrival בפורמט dd/mm/yyyy, booked_rooms, rooms_occupancies, id_channel, channel_data.vat_included, modified_reservations, was_modified...). ההנחות ברשימה ASSUMPTIONS בקובץ.
+- המערכת: מע״מ לפי vat_included, תייר פטור, ביטול (נשמר ולא נמחק), שינוי (קוד חדש + modified_reservations), כפילות (אותו rcode לא נכנס פעמיים), התנגשות (לא דורסת, חניה + התראה), כמה יחידות, כל המתחם.
+- לוובוק (נרשם בלוג בלבד): update_avail (תפוס = avail 0), rplan_update_rplan_values (סגור למכירה = closed 1), update_plan_prices (מחיר ÷ 1.18).
+- מסך: #wubook (מחולל, מיפוי חדרים, לוג גולמי). הלוג ושרת הדמה נשמרים בדפדפן.
+
 ## איך מריצים על המחשב
 צריך Node.js 22 ומעלה.
 ```

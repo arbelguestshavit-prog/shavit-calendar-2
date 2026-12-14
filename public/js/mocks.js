@@ -25,5 +25,11 @@ const Mock = (() => {
       };
     }
   }
+  // Every calendar change sent to the channel manager is also prepared for WuBook (mock: logged in "לוג וובוק" only).
+  const pc = out.beds24.pushCalendar;
+  out.beds24.pushCalendar = async changes => {
+    try { if (window.WubookUI && changes && changes.length) WubookUI.pushOut([...new Set(changes.map(c => c.date))].sort()); } catch (e) { /* the log is best-effort */ }
+    return pc(changes);
+  };
   return out;
 })();
