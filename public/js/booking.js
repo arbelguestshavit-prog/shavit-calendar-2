@@ -227,7 +227,7 @@ const Booking = (() => {
 
   function priceRows(b, t) {
     return `<dl class="sum">
-        ${b.kind === 'stay' ? `<dt>${Store.nights(b).length} לילות · מחירון ${Store.plan(b) === 'booking' ? 'בוקינג' : 'ישיר'}</dt><dd>${U.money(t.lodging)}</dd>${t.los ? `<dt class="muted">כולל הנחת ${t.los.pct}% לשהות של ${t.los.nights}+ לילות</dt><dd class="muted">−${U.money(t.los.amount)}</dd>` : ''}` : ''}
+        ${b.kind === 'stay' ? `<dt>${Store.nights(b).length} לילות · מחירון ${Store.plan(b) === 'booking' ? 'בוקינג' : 'ישיר'}</dt><dd>${U.money(t.lodging)}</dd>${t.los ? `<dt class="muted">כולל הנחת ${t.los.pct}% לשהות של ${t.los.nights}+ לילות</dt><dd class="muted">−${U.money(t.los.amount)}</dd>` : ''}${t.repriced ? '<dt class="muted" style="grid-column:1/-1">התאריכים או היחידה השתנו: לילות חדשים מחושבים לפי המחירון של היום. שאר הלילות נשארים במחיר שבו ההזמנה נסגרה.</dt>' : ''}` : ''}
         ${b.addons.map(x => `<dt>${U.esc(x.name)}</dt><dd>${U.money(t.addons[x.lid])}</dd>`).join('')}
         ${t.discount ? `<dt>הנחה${b.discountType === 'pct' ? ` ${+b.discount}%` : ''}</dt><dd>−${U.money(t.discount)}</dd>` : ''}
         <dt class="muted">לפני מע״מ</dt><dd class="muted">${U.money(t.beforeVat)}</dd>

@@ -95,11 +95,14 @@ const Board = (() => {
       if ((+b.adults || 0) + (+b.children || 0) > u.max) U.toast(`שימו לב: ביחידה ${unit} יש מקום ל-${u.max} אנשים`, 'err');
     }
     const was = `${b.unit ? 'יחידה ' + b.unit : 'חניה'} ${U.dm(b.from)}`;
+    const before = Store.totals(b).total;
     Object.assign(b, { unit, from, to });
+    const after = Store.totals(b).total;
     b.log.push({ at: U.now(), text: `הועברה מ${was} אל ${unit ? 'יחידה ' + unit : 'חניה'} ${U.dm(from)}` });
     Store.upsert(b);
     render();
     U.toast(unit ? `${b.guest.name} הועברו ליחידה ${unit}, ${U.dm(from)}–${U.dm(to)}` : `${b.guest.name} בחניה`, 'ok');
+    if (unit && after !== before) U.toast(`המחיר השתנה לפי התאריכים או היחידה החדשים: ${U.money(before)} ← ${U.money(after)}. אפשר לקבוע מחיר ידני בדף ההזמנה.`, '');
     if (b.source === 'booking' && unit) Mock.beds24.updateBooking(b);
   }
 

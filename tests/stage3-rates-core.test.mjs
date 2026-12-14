@@ -132,3 +132,38 @@ test('maximum nights: a warning for the manager, not sellable on the bot, sent t
   assert.equal(C.channelDay(1, '2027-03-01').maxStay, 2);
   assert.ok(Core.RULE_CODES.includes('maxNights'));
 });
+
+test('a booking keeps the prices it was made with when the price list changes later', () => {
+  const st = state();
+  const C = Core.make(() => st);
+  const b = C.freeze(stay({ from: '2027-03-01', to: '2027-03-03' })); // Mon + Tue = 2000
+  st.bookings.push(b);
+  assert.equal(C.totals(b).total, 2000);
+  st.ov.direct['1|2027-03-01'] = { price: 3000 };
+  st.periods[0].prices[1].direct = [5000, 5000, 5000];
+  assert.equal(C.totals(b).total, 2000, 'unchanged after editing the grid and the period');
+  assert.equal(C.totals(b).repriced, false);
+  // One more night: the new night is priced from today's list, the old ones stay.
+  b.to = '2027-03-04';
+  assert.equal(C.totals(b).lodgingRaw, 2000 + 5000);
+  assert.equal(C.totals(b).repriced, true);
+  C.freeze(b);
+  assert.equal(C.totals(b).repriced, false);
+  // Moved to another unit: priced as that unit, from today's list.
+  b.unit = 2;
+  assert.equal(C.totals(b).lodgingRaw, 3000);
+  // A booking that was never frozen follows the list (old data).
+  const live = stay({ id: 'y', from: '2027-03-01', to: '2027-03-02' });
+  assert.equal(C.totals(live).total, 3000);
+});
+
+test('frozen length-of-stay discount stays while the dates stay', () => {
+  const st = state();
+  const C = Core.make(() => st);
+  const b = C.freeze(stay({ from: '2027-03-01', to: '2027-03-04' }));
+  assert.equal(C.totals(b).los.pct, 10);
+  st.periods[0].los = [];
+  assert.equal(C.totals(b).los.pct, 10, 'discount kept');
+  b.to = '2027-03-03'; // shorter stay: discount is worked out again
+  assert.equal(C.totals(b).los, null);
+});

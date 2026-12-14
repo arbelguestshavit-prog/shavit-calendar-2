@@ -178,11 +178,12 @@ const Store = (() => {
 
   let S;
   function load() {
-    try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S.v === 5) return; } } catch (e) { /* storage off */ }
+    try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S.v === 5) { for (const b of S.bookings) if (!b.rates) freeze(b); return; } } } catch (e) { /* storage off */ }
     S = seed(); finishSeed(); // older demo data is replaced, it was all sample data anyway
   }
   // Past sample bookings are marked fully paid (needs prices, so runs after S exists).
   function finishSeed() {
+    for (const b of S.bookings) freeze(b);
     for (const b of S.bookings) if (b._paidFull) { delete b._paidFull; const t = totals(b); b.payments = [{ amount: t.total, at: U.dmy(b.from), method: b.source === 'booking' ? 'בוקינג' : 'אשראי', ref: '' }]; }
   }
   function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage off */ } }
@@ -223,15 +224,23 @@ const Store = (() => {
     if (!remote || !synced) return;
     const now = snap(S), c = changes(synced, now);
     if (!Object.keys(c).length) return;
+    let resync = false;
     try {
       const r = await api('POST', '/api/sync', c);
       synced = now;
       if (r && r.warnings && r.warnings.length) U.toast(r.warnings[0], '');
+      // The server refused only the bad bookings and saved everything else.
+      if (r && r.rejected && r.rejected.length) { U.toast(`השרת לא שמר את ${r.rejected[0].guest || 'ההזמנה'}: ${r.rejected[0].error}`, 'err'); resync = true; }
+      if (r && r.adjusted && r.adjusted.length) { U.toast('הזמנה מהערוץ נכנסה על יחידה תפוסה ומחכה בחניה', 'err'); resync = true; }
     } catch (e) {
-      U.toast(e.status === 409 ? 'השרת לא שמר: ' + e.message : 'השמירה בשרת נכשלה: ' + e.message, 'err');
-      await refresh();
-      if (window.App) App.refresh();
+      U.toast('השמירה בשרת נכשלה: ' + e.message, 'err');
+      resync = true;
     }
+    if (!resync) return;
+    // Changes made while this save was on its way are sent before reloading, so nothing is lost.
+    if (Object.keys(changes(now, snap(S))).length) await push();
+    await refresh();
+    if (window.App) App.refresh();
   }
   async function refresh() {
     const st = await api('GET', '/api/state');
@@ -255,7 +264,7 @@ const Store = (() => {
 
   /* ---------- prices, rules, occupancy, money: see core.js ---------- */
   const C = Core.make(() => S);
-  const { price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats, nights, totals, plan, active, covers, checkStay, quote, channelDay, group } = C;
+  const { freeze, price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats, nights, totals, plan, active, covers, checkStay, quote, channelDay, group } = C;
   // Every saved card of a booking: the guarantee card and cards saved on the payment screen.
   const cards = b => [...(b.card ? [Object.assign({ id: 'guar', guarantee: true }, b.card)] : []), ...(b.cards || [])];
   const lineTotal = Core.lineTotal;
@@ -277,6 +286,7 @@ const Store = (() => {
   }
 
   function upsert(b) {
+    freeze(b); // keep the prices the booking was made with
     const i = S.bookings.findIndex(x => x.id === b.id);
     if (i >= 0) S.bookings[i] = b; else S.bookings.push(b);
     save();
@@ -304,7 +314,7 @@ const Store = (() => {
   return {
     UNITS, WHOLE, SOURCES, addonLine, lineTotal, catalog, hasAddon, guest, findGuest, guestBookings, linkGuest, phoneKey, get state() { return S; }, save, saveLocal, reset,
     price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats, checkStay, quote, channelDay,
-    nights, totals, plan, upsert, get, remove, blank, active, covers, payUrl, group, cards, EXTRA, STATUSES: Core.STATUSES, ORIGINS: Core.ORIGINS,
+    freeze, nights, totals, plan, upsert, get, remove, blank, active, covers, payUrl, group, cards, EXTRA, STATUSES: Core.STATUSES, ORIGINS: Core.ORIGINS,
     connect, pull, api, get remote() { return remote; },
   };
 })();

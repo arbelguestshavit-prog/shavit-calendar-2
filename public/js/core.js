@@ -45,6 +45,8 @@
   const phoneKey = p => { const d = String(p || '').replace(/\D/g, ''); return d.length < 7 ? '' : d.replace(/^0/, '972'); };
   const lineTotal = x => x.mode === 'item' ? (+x.qty || 0) * (+x.price || 0) : ((+x.adults || 0) * (+x.adult || 0) + (+x.children || 0) * (+x.child || 0)) * (+x.days || 0);
   const round10 = n => Math.round(n / 10) * 10;
+  // Came from a channel manager (Beds24 / WuBook), so it was already sold to the guest.
+  const isChannel = b => !!(b && (b.wubook || b.beds24Id || (b.source === 'booking' && b.extRef)));
   // Day restrictions that stop a sale (on the bot, a website or Booking.com); the manager may override them with a confirmation.
   const RULE_CODES = ['closed', 'minNights', 'maxNights', 'cta', 'ctd'];
   // Booking statuses. Only "cancelled" frees the unit.
@@ -128,26 +130,57 @@
 
     /* ---------- booking money ---------- */
     const plan = b => b.source === 'booking' ? 'booking' : 'direct';
+    /* Frozen prices: a booking keeps the nightly prices it was made with, in
+       b.rates = { plan, from, to, unit, los, nights: { date: { unit, price, extraPer } } }.
+       Changing the price list later does not change it. A night the booking
+       did not have (new dates, another unit) is priced from today's list,
+       and freeze() then adds it to the snapshot when the booking is saved. */
+    function nightRate(b, date) {
+      const fr = b.rates && b.rates.plan === plan(b) && b.rates.nights && b.rates.nights[date];
+      if (fr && +fr.unit === +b.unit) return { price: +fr.price || 0, extraPer: +fr.extraPer || 0, frozen: true };
+      return { price: price(plan(b), +b.unit, date), extraPer: extra(plan(b), +b.unit, date), frozen: false };
+    }
     function nights(b) {
       if (b.kind !== 'stay' || !b.unit || !(b.to > b.from)) return [];
       const u = UNITS.find(x => x.id === +b.unit);
       if (!u) return [];
       const extraPeople = Math.max(0, (+b.adults || 0) + (+b.children || 0) - u.base);
       return range(b.from, diff(b.from, b.to)).map(date => {
-        const p = price(plan(b), +b.unit, date), e = extra(plan(b), +b.unit, date) * extraPeople;
-        return { date, price: p, extra: e, total: p + e };
+        const r = nightRate(b, date), e = r.extraPer * extraPeople;
+        return { date, price: r.price, extra: e, total: r.price + e, frozen: r.frozen };
       });
     }
-    // Length-of-stay discount of the arrival day's period (direct plan only).
+    function freeze(b) {
+      if (!b || b.kind !== 'stay' || !b.unit || !(b.to > b.from)) return b;
+      const same = b.rates && b.rates.plan === plan(b) && b.rates.from === b.from && b.rates.to === b.to && +b.rates.unit === +b.unit;
+      const out = { plan: plan(b), from: b.from, to: b.to, unit: +b.unit, nights: {} };
+      for (const d of range(b.from, diff(b.from, b.to))) { const r = nightRate(b, d); out.nights[d] = { unit: +b.unit, price: r.price, extraPer: r.extraPer }; }
+      out.los = same && 'los' in b.rates ? b.rates.los : liveLos(b);
+      b.rates = out;
+      return b;
+    }
+    // Length-of-stay discount: frozen with the booking while its dates stay the same.
+    function liveLos(b) {
+      if (plan(b) !== 'direct' || b.kind !== 'stay') return null;
+      const p = period(b.from), n = diff(b.from, b.to);
+      if (!p || !Array.isArray(p.los)) return null;
+      const best = p.los.filter(x => n >= +x.nights && +x.pct > 0).sort((a, c) => c.pct - a.pct)[0];
+      return best ? { pct: +best.pct, nights: +best.nights } : null;
+    }
     function losDiscount(b, sum) {
       if (plan(b) !== 'direct' || b.kind !== 'stay') return null;
+      if (b.rates && b.rates.from === b.from && b.rates.to === b.to && +b.rates.unit === +b.unit && 'los' in b.rates) {
+        const l = b.rates.los;
+        return l ? { pct: l.pct, nights: l.nights, amount: Math.round(sum * l.pct / 100) } : null;
+      }
       const p = period(b.from), n = diff(b.from, b.to);
       if (!p || !Array.isArray(p.los)) return null;
       const best = p.los.filter(x => n >= +x.nights && +x.pct > 0).sort((a, c) => c.pct - a.pct)[0];
       return best ? { pct: +best.pct, nights: +best.nights, amount: Math.round(sum * best.pct / 100) } : null;
     }
     function totals(b) {
-      const raw = nights(b).reduce((s, n) => s + n.total, 0);
+      const ns = nights(b);
+      const raw = ns.reduce((s, n) => s + n.total, 0);
       const los = losDiscount(b, raw);
       const lodgingCalc = raw - (los ? los.amount : 0);
       const override = b.priceOverride != null && b.priceOverride !== '';
@@ -165,7 +198,8 @@
       const vat = b.vatExempt ? 0 : Math.round((total - beforeVat) * 100) / 100;
       const deposit = Math.round(total * (+b.depositPct || 0) / 100);
       const paid = (b.payments || []).reduce((s, p) => s + (+p.amount || 0), 0);
-      return { lodgingRaw: raw, los: override ? null : los, lodgingCalc, lodging, addons, addonSum, sub, discount, beforeVat, vat, vatPct, vatExempt: !!b.vatExempt, total, deposit, paid, balance: total - paid, depositDue: Math.max(0, deposit - paid) };
+      // repriced: some nights use today's price list because the dates or unit changed since the booking was made
+      return { repriced: !override && !!b.rates && ns.some(n => !n.frozen), lodgingRaw: raw, los: override ? null : los, lodgingCalc, lodging, addons, addonSum, sub, discount, beforeVat, vat, vatPct, vatExempt: !!b.vatExempt, total, deposit, paid, balance: total - paid, depositDue: Math.max(0, deposit - paid) };
     }
 
     /* ---------- one checker for a stay, used by the booking page, the API and the channel import ----------
@@ -179,7 +213,8 @@
         if (!u) { out.push(['err', 'unit', `אין יחידה ${b.unit}`]); return out; }
         const c = conflicts(+b.unit, b.from, b.to, b.id);
         if (c.length && active(b)) out.push(['err', 'conflict', `יחידה ${b.unit} תפוסה בתאריכים האלה: ${c.map(x => `${x.guest.name} (${dm(x.from)}–${dm(x.to)})`).join(', ')}`]);
-        if (b.kind === 'stay' && (+b.adults || 0) + (+b.children || 0) > u.max) out.push(['err', 'capacity', `ביחידה ${u.id} יש מקום לעד ${u.max} אנשים`]);
+        // A booking sold by a channel is already sold: too many people is a warning to handle, not a refusal.
+        if (b.kind === 'stay' && (+b.adults || 0) + (+b.children || 0) > u.max) out.push([isChannel(b) ? 'warn' : 'err', 'capacity', `ביחידה ${u.id} יש מקום לעד ${u.max} אנשים`]);
         if (b.kind === 'stay') {
           const r = rule(+b.unit, b.from), r2 = rule(+b.unit, b.to);
           const n = diff(b.from, b.to);
@@ -216,7 +251,7 @@
     // Linked units: bookings made together (one guest, several units) share a groupId.
     const group = b => b && b.groupId ? S().bookings.filter(x => x.groupId === b.groupId && active(x)) : (b ? [b] : []);
 
-    return { dayType, period, basePrice, price, extra, rule, active, covers, occupant, conflicts, avail, dayStats, plan, nights, totals, checkStay, quote, channelDay, group };
+    return { freeze, nightRate, dayType, period, basePrice, price, extra, rule, active, covers, occupant, conflicts, avail, dayStats, plan, nights, totals, checkStay, quote, channelDay, group };
   }
 
   /* ---------- WhatsApp messages (same wording on the booking page and in the server's reminder run) ---------- */
@@ -311,11 +346,12 @@
       } else delete b.overbooked;
     }
     linkGuest(st, b, newId);
+    C.freeze(b);
     const action = isNew ? 'created' : b.status === 'cancelled' ? 'cancelled' : before === JSON.stringify({ unit: b.unit, from: b.from, to: b.to, status: b.status }) ? 'unchanged' : 'updated';
     const words = { created: 'נכנסה מבוקינג', updated: 'עודכנה מבוקינג', cancelled: 'בוטלה בבוקינג', unchanged: 'התקבל עדכון מבוקינג' };
     b.log = (b.log || []).concat({ at: nowText, text: words[action] + (overbooked ? ' · היחידה תפוסה, ההזמנה הועברה לחניה' : '') });
     return { action, booking: b, overbooked };
   }
 
-  root.ShavitCore = { RULE_CODES, STATUSES, ORIGINS, VAT_PCT, dates, UNITS, phoneKey, lineTotal, make, messages, dueReminders, beds24, linkGuest, channelImport };
+  root.ShavitCore = { isChannel, RULE_CODES, STATUSES, ORIGINS, VAT_PCT, dates, UNITS, phoneKey, lineTotal, make, messages, dueReminders, beds24, linkGuest, channelImport };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

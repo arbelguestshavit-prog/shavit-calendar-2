@@ -99,29 +99,40 @@ async function sync(db, env, ch, origin) {
   const st = await loadState(db, { logLimit: 0 });
   const next = clone(st);
   const stm = [], keys = [], toBeds24 = [];
-  const changedBookings = [];
+  const C = Core.make(() => next);
+  const warnings = [], rejected = [], adjusted = [];
+  // Each booking is checked on its own: one bad booking is refused alone and
+  // every other change in the same save still goes in.
   for (const [id, raw] of Object.entries(ch.bookings || {})) {
     const i = next.bookings.findIndex(x => x.id === id), old = i >= 0 ? next.bookings[i] : null;
     if (raw === null) { if (old) { next.bookings.splice(i, 1); stm.push(W.deleteBooking(db, id)); keys.push(...nightsOf(old)); } continue; }
-    const b = mergeBooking(old, cleanBooking(Object.assign({}, raw, { id })));
+    let b;
+    try { b = mergeBooking(old ? clone(old) : null, cleanBooking(Object.assign({}, raw, { id }))); }
+    catch (e) { if (e instanceof HttpError) { rejected.push({ id, guest: raw && raw.guest && raw.guest.name, error: e.message }); continue; } throw e; }
     if (!b.payToken) b.payToken = newToken();
     if (!b.createdAt) b.createdAt = nowIso();
+    C.freeze(b);
     if (i >= 0) next.bookings[i] = b; else next.bookings.push(b);
-    changedBookings.push(b);
+    let issues = b.status === 'cancelled' ? [] : C.checkStay(b);
+    // Already sold on a channel: never refuse it. On a taken unit it waits in parking for the manager.
+    if (Core.isChannel(b) && issues.some(x => x[0] === 'err' && x[1] === 'conflict')) {
+      b.overbooked = { at: nowIso(), wanted: b.unit };
+      b.log.push({ at: nowText(), text: `יחידה ${b.unit} תפוסה, ההזמנה מהערוץ הועברה לחניה` });
+      b.unit = null; delete b.rates; adjusted.push(id);
+      issues = C.checkStay(b);
+    }
+    const errs = issues.filter(x => x[0] === 'err');
+    if (errs.length) {
+      if (i >= 0) next.bookings[i] = old; else next.bookings.pop();
+      rejected.push({ id, guest: b.guest.name, error: errs[0][2] });
+      continue;
+    }
+    for (const x of issues) if (x[0] === 'warn') warnings.push(x[2]);
+    stm.push(W.booking(db, b));
     keys.push(...nightsOf(old), ...nightsOf(b));
     const moved = !old || old.unit !== b.unit || old.from !== b.from || old.to !== b.to || old.status !== b.status;
     if (b.source === 'booking' && b.kind === 'stay' && old && moved) toBeds24.push(b);
   }
-  const C = Core.make(() => next);
-  const errors = [], warnings = [];
-  for (const b of changedBookings) {
-    for (const [level, , msg] of C.checkStay(b)) {
-      if (level === 'err' && b.status !== 'cancelled') errors.push(msg);
-      else if (level === 'warn' && b.status !== 'cancelled') warnings.push(msg);
-    }
-  }
-  if (errors.length) throw new HttpError(409, errors[0], { errors });
-  for (const b of changedBookings) stm.push(W.booking(db, b));
   for (const [id, g] of Object.entries(ch.guests || {})) stm.push(g === null ? W.deleteGuest(db, id) : W.guest(db, Object.assign({}, g, { id })));
   for (const [d, t] of Object.entries(ch.notes || {})) { if (!D.isDate(d)) throw new HttpError(400, 'תאריך הערה לא תקין'); stm.push(W.note(db, d, t)); }
   for (const [k, r] of Object.entries(ch.rules || {})) { stm.push(W.rule(db, k, r)); keys.push(k); }
@@ -140,7 +151,7 @@ async function sync(db, env, ch, origin) {
   const svc = services(env, db, origin, next);
   const pushed = await pushChannel(next, keys, svc);
   for (const b of toBeds24) await svc.beds24.updateBooking(b);
-  return { ok: true, saved: stm.length, channelDays: pushed, warnings: [...new Set(warnings)] };
+  return { ok: true, saved: stm.length, channelDays: pushed, warnings: [...new Set(warnings)], rejected, adjusted };
 }
 
 /* ---------- stage 4: payments ---------- */
@@ -262,13 +273,20 @@ export async function handle(request, env, ctx) {
     let m;
 
     if (path === '/api/health') return json({ app: 'shavit-calendar', stage: 6, integrations: env.INTEGRATIONS || 'mock', empty: await isEmpty(db), time: nowIso() });
-    if (path === '/api/state' && method === 'GET') return json({ state: await loadState(db) });
+    if (path === '/api/state' && method === 'GET') {
+      const st = await loadState(db);
+      // Bookings saved before prices were frozen get their current prices frozen once.
+      const C = Core.make(() => st), missing = st.bookings.filter(b => b.kind === 'stay' && b.unit && !b.rates);
+      if (missing.length) { for (const b of missing) C.freeze(b); await db.batch(missing.map(b => W.booking(db, b))); }
+      return json({ state: st });
+    }
     if (path === '/api/import' && method === 'POST') {
       const b = await body(request);
       const empty = await isEmpty(db);
       if (!empty && !(b.force && env.DEMO_MODE === '1')) throw new HttpError(403, 'יש כבר נתונים. איפוס אפשרי רק במצב הדגמה.');
       if (!b.state || !Array.isArray(b.state.bookings)) throw new HttpError(400, 'חסרים נתונים');
-      for (const x of b.state.bookings) { cleanBooking(x); if (!x.payToken) x.payToken = newToken(); }
+      const C = Core.make(() => b.state);
+      for (const x of b.state.bookings) { cleanBooking(x); if (!x.payToken) x.payToken = newToken(); if (!x.rates) C.freeze(x); }
       await db.batch(importStatements(db, b.state));
       return json({ ok: true, bookings: b.state.bookings.length });
     }
