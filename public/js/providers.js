@@ -31,9 +31,12 @@
             if (c.price != null) e.price1 = c.price;
             if (c.numAvail != null) e.numAvail = c.numAvail;
             if (c.minStay != null) e.minStay = c.minStay;
-            if (c.maxStay != null) e.maxStay = +c.maxStay > 0 ? +c.maxStay : 365; // our 0 = no maximum; Beds24 caps 0 to 1 night, so send 365
-            if (c.closedArrival != null) e.closedArrival = c.closedArrival;
-            if (c.closedDeparture != null) e.closedDeparture = c.closedDeparture;
+            // Beds24 v2: maxStay 1..364, null removes it (our 0 = no maximum; 0 itself became "1 night").
+            if (c.maxStay != null) e.maxStay = +c.maxStay > 0 ? Math.min(+c.maxStay, 364) : null;
+            // Beds24 v2 has no closedArrival/closedDeparture fields: they are the day's "override".
+            if (c.closedArrival != null || c.closedDeparture != null) {
+              e.override = c.closedArrival && c.closedDeparture ? 'noCheckInOrCheckOut' : c.closedArrival ? 'noCheckIn' : c.closedDeparture ? 'noCheckOut' : 'none';
+            }
             return e;
           }),
         }));
