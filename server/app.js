@@ -398,7 +398,21 @@ export async function handle(request, env, ctx) {
       if ((env.BEDS24_MODE || 'mock') !== 'live') throw new HttpError(403, 'בדיקה מלאה אפשרית רק במצב live.');
       const st = await loadState(db, { logLimit: 0 });
       const unit = 7, date = D.add(D.todayIL(), 330), req = await body(request).catch(() => ({}));
-      return json(await services(env, db, origin, st).beds24.selfTest({ unit, roomId: Core.beds24.roomId(unit, st.settings), date, cleanup: Array.isArray(req.cleanup) ? req.cleanup : [] }));
+      // Optionally wait for Beds24's own webhook to bring the test booking into the calendar.
+      const onCreated = req.webhook ? async id => {
+        for (let i = 0; i < 25; i++) {
+          const row = await db.prepare('SELECT id FROM bookings WHERE beds24_id = ?').bind(String(id)).first();
+          if (row) return { ok: true, seconds: i, calendarId: row.id };
+          await new Promise(r => setTimeout(r, 1000));
+        }
+        return { ok: false, seconds: 25 };
+      } : null;
+      const res = await services(env, db, origin, st).beds24.selfTest({ unit, roomId: Core.beds24.roomId(unit, st.settings), date, cleanup: Array.isArray(req.cleanup) ? req.cleanup : [], onCreated });
+      // Remove the test booking from the calendar too (it was only a test).
+      const ids = res.steps.filter(x => x.info && x.info.id).map(x => String(x.info.id));
+      for (const id of ids) await db.prepare('DELETE FROM bookings WHERE beds24_id = ?').bind(id).run();
+      await db.prepare("DELETE FROM guests WHERE data LIKE '%shavit-selftest%'").run();
+      return json(res);
     }
     if (path === '/api/channel/events' && method === 'GET') {
       const r = await db.prepare('SELECT id, received_at, source, payload, result FROM channel_events ORDER BY id DESC LIMIT 50').all();
