@@ -64,13 +64,21 @@ const App = (() => {
     if (Store.remote) { try { await Store.pull(); } catch (e) { /* show what we have */ } }
     const L = Store.state.apiLog;
     const parked = Store.state.bookings.filter(b => b.overbooked && !b.unit && b.status !== 'cancelled');
-    el.innerHTML = `<div class="ph"><h1>חיבורים מדומים</h1>
-      <p>כל קריאה ל-Beds24, Z-Credit, iCount ו-shavit-bot נרשמת כאן עם הבקשה והתשובה לדוגמה. שום קריאה לא יוצאת החוצה.</p>
+    const C = Store.channel, real = Store.remote && C.mode !== 'mock', sends = real && C.mode === 'live';
+    const when = iso => iso ? new Date(iso).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    const chanBox = !real ? '' : `<div class="chanbox ${C.pending || C.pullError ? 'bad' : 'good'}">
+        <b>Beds24 מחובר באמת${sends ? '' : ' (קריאה בלבד)'}</b>
+        ${C.pending ? `<p class="msg err">${C.pending} עדכונים מחכים לשליחה ל-Beds24. הניסיון האחרון נכשל${C.failedAt ? ' ב-' + when(C.failedAt) : ''}: <span dir="ltr">${U.esc(C.error)}</span><br>הם נשמרו ונשלחים שוב אוטומטית בכל דקה. עד אז ייתכן ש-Beds24 מציג יחידה תפוסה כפנויה.</p>` : `<p class="msg ok">כל העדכונים נשלחו ל-Beds24${C.lastOk ? ' (שליחה חוזרת אחרונה הצליחה ב-' + when(C.lastOk) + ')' : ''}.</p>`}
+        ${C.pullError ? `<p class="msg err">בדיקת הזמנות שפוספסו נכשלה: <span dir="ltr">${U.esc(C.pullError)}</span></p>` : `<p class="muted">הזמנה מבוקינג נכנסת לבד תוך שניות. בנוסף, כל 10 דקות היומן בודק ב-Beds24 אם פוספסה הזמנה${C.lastPull ? ' (בדיקה אחרונה: ' + when(C.lastPull) + ')' : ''}. הבדיקה רצה כשהיומן פתוח באחד המכשירים.</p>`}
+        <div class="btns">${C.pending ? '<button class="pri" data-act="chretry">שליחה חוזרת עכשיו</button>' : ''}<button data-act="chpull">בדיקת הזמנות שפוספסו עכשיו</button></div></div>`;
+    el.innerHTML = `<div class="ph"><h1>${real ? 'חיבורים' : 'חיבורים מדומים'}</h1>
+      <p>${real ? `<b>Beds24 מחובר באמת</b>${sends ? ': כל שינוי של מחיר, סגירה או הזמנה נשלח ל-Beds24 האמיתי' : ', בקריאה בלבד'}. Z-Credit, iCount ו-shavit-bot עדיין מדומים. כל קריאה נרשמת כאן.` : 'כל קריאה ל-Beds24, Z-Credit, iCount ו-shavit-bot נרשמת כאן עם הבקשה והתשובה לדוגמה. שום קריאה לא יוצאת החוצה.'}</p>
       <p class="muted">${Store.remote ? 'מחובר לשרת: הנתונים נשמרים במסד הנתונים (D1).' : 'תצוגה בלי שרת: הנתונים נשמרים בדפדפן הזה בלבד.'}</p></div>
+      ${chanBox}
       <div class="opsgrid">
         <section class="ops"><h2>בוקינג (דרך Beds24)</h2>
-          <p class="muted">כל שמירה של מחיר, כלל או הזמנה מעדכנת את בוקינג אוטומטית. כאן אפשר לנסות הזמנה שנכנסת מבוקינג.</p>
-          <div class="btns"><button data-ch="new">סימולציה: הזמנה חדשה מבוקינג</button><button data-ch="modify">סימולציה: שינוי הזמנה</button><button data-ch="cancel">סימולציה: ביטול הזמנה</button><button data-ch="overbook">סימולציה: הזמנה על יחידה תפוסה</button><button class="ghost" data-act="fullsync">סנכרון מלא של מחירים וזמינות</button></div>
+          <p class="muted">${real ? 'כל שמירה של מחיר, כלל או הזמנה מעדכנת את Beds24 אוטומטית. כפתורי הסימולציה כבויים כש-Beds24 מחובר באמת, כדי שהזמנה מזויפת לא תישלח אליו.' : 'כל שמירה של מחיר, כלל או הזמנה מעדכנת את בוקינג אוטומטית. כאן אפשר לנסות הזמנה שנכנסת מבוקינג.'}</p>
+          <div class="btns">${real ? '' : '<button data-ch="new">סימולציה: הזמנה חדשה מבוקינג</button><button data-ch="modify">סימולציה: שינוי הזמנה</button><button data-ch="cancel">סימולציה: ביטול הזמנה</button><button data-ch="overbook">סימולציה: הזמנה על יחידה תפוסה</button>'}<button class="ghost" data-act="fullsync">סנכרון מלא של מחירים וזמינות</button></div>
           ${parked.length ? `<p class="msg err">${parked.length} הזמנות מבוקינג נכנסו על יחידה תפוסה ומחכות בחניה: ${parked.map(b => `<a href="#booking-${b.id}">${U.esc(b.guest.name)} ${U.dm(b.from)}</a>`).join(', ')}</p>` : ''}
           <div id="ch-out"></div></section>
         <section class="ops"><h2>תזכורות וואטסאפ אוטומטיות</h2>
@@ -110,6 +118,21 @@ const App = (() => {
     if (key === 'reports') { if (!views.reports) { Reports.mount(el); views.reports = 1; } Reports.render(el); }
     document.getElementById('mockcount').textContent = Store.state.apiLog.length || '';
     if (nav) window.scrollTo(0, 0);
+  }
+
+  // The yellow strip tells the truth about Beds24: real or simulated, and whether updates are waiting.
+  function chanChip() {
+    const C = Store.channel, real = Store.remote && C.mode !== 'mock';
+    const chip = document.getElementById('chan'), text = document.getElementById('demo-text'), tab = document.querySelector('.tabs a[href="#mocks"]');
+    if (!chip || chip.dataset.s === `${real}|${C.mode}|${C.pending}|${C.pullError}`) return;
+    chip.dataset.s = `${real}|${C.mode}|${C.pending}|${C.pullError}`;
+    chip.hidden = !real;
+    if (!real) return;
+    const bad = C.pending || C.pullError;
+    chip.className = 'mode chan ' + (bad ? 'bad' : 'on');
+    chip.textContent = C.pending ? `Beds24: ${C.pending} עדכונים מחכים לשליחה` : C.pullError ? 'Beds24: בדיקת ההזמנות נכשלה' : C.mode === 'live' ? 'Beds24 מחובר ומעודכן' : 'Beds24 מחובר (קריאה בלבד)';
+    text.textContent = `ההזמנות, האורחים והמחירים לדוגמה. Beds24 מחובר באמת${C.mode === 'live' ? ': מחירים, סגירות והזמנות נשלחים אליו' : ' בקריאה בלבד'}. סליקה, חשבוניות ווואטסאפ עדיין מדומים.`;
+    if (tab && tab.firstChild && tab.firstChild.nodeType === 3) tab.firstChild.textContent = 'חיבורים ';
   }
 
   function go(h) { if (location.hash === '#' + h) route(); else location.hash = h; }
@@ -164,7 +187,21 @@ const App = (() => {
         return;
       }
       const a = e.target.closest('[data-act]'); if (!a) return;
-      if (a.dataset.act === 'fullsync') { const r = await Ops.fullSync(); U.toast(`נשלחו ${r.days} ימים×יחידות ל-Beds24 (מדומה)`, 'ok'); mocksView(document.getElementById('v-mocks')); return; }
+      const realCh = Store.remote && Store.channel.mode !== 'mock';
+      if (a.dataset.act === 'fullsync') {
+        a.disabled = true;
+        try { const r = await Ops.fullSync(); U.toast(r.pending ? `Beds24 לא קיבל את הסנכרון עכשיו. ${r.pending} עדכונים נשמרו ויישלחו שוב אוטומטית` : `נשלחו ${r.days} ימים×יחידות ל-Beds24${realCh ? '' : ' (מדומה)'}`, r.pending ? 'err' : 'ok'); } catch (err) { U.toast(err.message, 'err'); }
+        mocksView(document.getElementById('v-mocks')); return;
+      }
+      if (a.dataset.act === 'chretry' || a.dataset.act === 'chpull') {
+        a.disabled = true;
+        try {
+          const r = await Store.api('POST', a.dataset.act === 'chretry' ? '/api/channel/retry' : '/api/channel/pull', {});
+          if (a.dataset.act === 'chretry') U.toast(r.pending ? 'Beds24 עדיין לא עונה. העדכונים נשמרו וינסו שוב אוטומטית' : 'כל העדכונים נשלחו ל-Beds24', r.pending ? 'err' : 'ok');
+          else U.toast(r.changed ? `נמצאו ${r.changed} הזמנות או שינויים שפוספסו, והם נכנסו ליומן` : 'לא פוספס כלום: כל ההזמנות מ-Beds24 כבר ביומן', 'ok');
+        } catch (err) { U.toast(err.message, 'err'); }
+        mocksView(document.getElementById('v-mocks')); return;
+      }
       if (a.dataset.act === 'remcheck' || a.dataset.act === 'remrun') {
         const box = document.getElementById('rem-out');
         try {
@@ -178,7 +215,7 @@ const App = (() => {
       if (a.dataset.act === 'reset') dialog('איפוס נתוני הדוגמה', '<p>כל ההזמנות, המחירים וההערות יחזרו לנתוני הדוגמה ההתחלתיים.</p>', [{ label: 'איפוס', cls: 'danger', fn: async () => { try { await Store.reset(); } catch (err) { U.toast(err.message, 'err'); return false; } location.hash = 'board'; location.reload(); return true; } }]);
     });
     // Keep the mock-call counter fresh.
-    setInterval(() => { const n = document.getElementById('mockcount'); if (n) n.textContent = Store.state.apiLog.length || ''; }, 1500);
+    setInterval(() => { const n = document.getElementById('mockcount'); if (n) n.textContent = Store.state.apiLog.length || ''; chanChip(); }, 1500);
     route();
     // If our server answers, switch to server mode (D1) and redraw with its data.
     Store.connect().then(on => {

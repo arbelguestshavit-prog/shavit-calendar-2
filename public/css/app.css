@@ -447,3 +447,10 @@ td.btns{display:flex;flex-wrap:wrap;gap:4px}
 .more{margin:10px 4px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .recent{margin-top:16px}
 .btn.wa{background:#e7f8ee;border-color:#25d366;color:#0b6b33}.btn.sm{min-height:34px;padding:2px 10px;font-size:14px}
+/* Beds24 connection state */
+.demo .mode.chan{text-decoration:none;color:inherit}
+.demo .mode.chan.on{background:#2f6b4f;color:#fff}
+.demo .mode.chan.bad{background:#c62828;color:#fff;font-weight:700}
+.chanbox{border:1px solid #cfd8e6;border-inline-start:5px solid #2f6b4f;border-radius:12px;background:#fff;padding:12px 16px;margin:0 0 16px}
+.chanbox.bad{border-inline-start-color:#c62828}
+.chanbox .btns{margin-top:8px}

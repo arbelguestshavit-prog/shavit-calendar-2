@@ -83,6 +83,95 @@ async function pushChannel(st, keys, svc) {
   for (let i = 0; i < changes.length; i += 300) await svc.beds24.pushCalendar(changes.slice(i, i + 300));
   return changes.length;
 }
+/* ---------- Beds24 outbox: what could not be sent is kept and sent again ----------
+   The calendar is saved first. If Beds24 then fails (down, 429 credit limit, timeout), the
+   days and bookings that were not sent are kept in the settings table (key beds24Outbox)
+   and sent again with the next save, with a booking that comes in, or when a screen asks
+   for fresh data (at most once a minute). Nothing is ever dropped silently. */
+const OUTBOX = 'beds24Outbox', RETRY_MS = 60000, PULL_MS = 10 * 60000;
+const emptyBox = () => ({ keys: [], bookings: [], error: '', failedAt: '', tries: 0, lastOk: '', pullAt: '', lastPull: '', pullError: '', rolled: '' });
+async function readOutbox(db) {
+  const r = await db.prepare('SELECT value FROM settings WHERE key = ?').bind(OUTBOX).first();
+  try { return Object.assign(emptyBox(), r ? JSON.parse(r.value) : {}); } catch (e) { return emptyBox(); }
+}
+const writeOutbox = (db, box) => W.setting(db, OUTBOX, box).run();
+const ago = iso => iso ? Date.now() - Date.parse(iso) : Infinity;
+// Sends days (and changed Booking.com bookings) to the channel manager. Never throws for a
+// Beds24 failure: the unsent part goes to the outbox. `force` skips the one-minute wait.
+async function sendToChannel(db, st, svc, keys = [], bookingIds = [], { force = true, now = false } = {}) {
+  const box = await readOutbox(db);
+  const allKeys = [...new Set([...box.keys, ...keys])], ids = [...new Set([...box.bookings, ...bookingIds])];
+  if (!allKeys.length && !ids.length) return { sent: 0, pending: 0, error: '' };
+  const waiting = box.keys.length || box.bookings.length;
+  if (waiting && !force && ago(box.failedAt) < RETRY_MS) return { sent: 0, pending: allKeys.length + ids.length, error: box.error };
+  if (!now && waiting && ago(box.failedAt) < RETRY_MS && /\b429\b/.test(box.error)) { // credit limit: do not hammer Beds24
+    await writeOutbox(db, Object.assign(box, { keys: allKeys, bookings: ids }));
+    return { sent: 0, pending: allKeys.length + ids.length, error: box.error };
+  }
+  try {
+    const sent = await pushChannel(st, allKeys, svc);
+    for (const id of ids) { const b = st.bookings.find(x => x.id === id); if (b && b.source === 'booking' && b.kind === 'stay') await svc.beds24.updateBooking(b); }
+    if (waiting || box.error) await writeOutbox(db, Object.assign(box, { keys: [], bookings: [], error: '', failedAt: '', tries: 0, lastOk: nowIso() }));
+    return { sent, pending: 0, error: '' };
+  } catch (e) {
+    const error = String((e && e.message) || e).slice(0, 300);
+    await writeOutbox(db, Object.assign(box, { keys: allKeys, bookings: ids, error, failedAt: nowIso(), tries: (box.tries || 0) + 1 }));
+    return { sent: 0, pending: allKeys.length + ids.length, error };
+  }
+}
+// What the screens show about the channel connection.
+async function channelInfo(db, env) {
+  const mode = env.BEDS24_MODE || 'mock', box = await readOutbox(db);
+  return { mode, pending: box.keys.length + box.bookings.length, error: box.error, failedAt: box.failedAt, lastOk: box.lastOk, lastPull: box.lastPull, pullError: box.pullError };
+}
+// Background upkeep, started when a screen asks for fresh data: send what is waiting, pull
+// bookings whose notification was missed (every 10 minutes), and once a day send the days
+// at the far end of the year so the calendar at Beds24 never runs out.
+async function upkeep(db, env, origin) {
+  const real = (env.BEDS24_MODE || 'mock') !== 'mock';
+  let box = await readOutbox(db);
+  if ((box.keys.length || box.bookings.length) && ago(box.failedAt) >= RETRY_MS) {
+    const st = await loadState(db, { logLimit: 0 });
+    await sendToChannel(db, st, services(env, db, origin, st), [], [], { force: true });
+  }
+  if (!real) return;
+  box = await readOutbox(db);
+  if (ago(box.pullAt) >= PULL_MS) await pullMissed(db, env, origin).catch(() => null);
+  const today = D.todayIL();
+  if (env.BEDS24_MODE === 'live' && box.rolled !== today) {
+    box = await readOutbox(db);
+    await writeOutbox(db, Object.assign(box, { rolled: today }));
+    if (box.rolled) { // not on the very first run: the full sync already covered the year
+      const st = await loadState(db, { logLimit: 0 });
+      const keys = D.range(D.add(today, 358), 8).flatMap(d => Core.UNITS.map(u => `${u.id}|${d}`));
+      await sendToChannel(db, st, services(env, db, origin, st), keys, []);
+    }
+  }
+}
+// Bookings changed at Beds24 since yesterday (a safety net for a missed notification).
+// A booking we already have unchanged is skipped without writing anything.
+async function pullMissed(db, env, origin, { record = false } = {}) {
+  const started = nowIso();
+  await writeOutbox(db, Object.assign(await readOutbox(db), { pullAt: started })); // marks the pull as running, so screens do not start it twice
+  try {
+    const st = await loadState(db, { logLimit: 0 });
+    const r = await services(env, db, origin, st).beds24.getBookings(D.add(D.todayIL(), -1));
+    const results = [];
+    for (const x of (r && r.data) || []) {
+      if (x.propertyId != null && +x.propertyId !== +Core.beds24.propertyId) continue;
+      results.push(await channelIn(db, env, origin, x, 'pull'));
+    }
+    const changed = results.filter(x => x.action !== 'unchanged' && x.action !== 'ignored').length;
+    // The automatic pull writes an event only when it found something, so the list stays readable.
+    if (record || changed) await db.prepare('INSERT INTO channel_events (received_at, source, payload, result) VALUES (?, ?, ?, ?)').bind(nowIso(), 'pull', '{}', JSON.stringify({ count: results.length, changed })).run();
+    await writeOutbox(db, Object.assign(await readOutbox(db), { pullAt: started, lastPull: started, pullError: '' }));
+    return { ok: true, count: results.length, changed, results };
+  } catch (e) {
+    await writeOutbox(db, Object.assign(await readOutbox(db), { pullAt: started, pullError: String((e && e.message) || e).slice(0, 300) }));
+    throw e;
+  }
+}
+
 function periodKeys(oldP, newP) {
   const today = D.todayIL(), last = D.add(today, 365);
   const byId = l => Object.fromEntries((l || []).map(p => [p.id, JSON.stringify(p)]));
@@ -156,9 +245,9 @@ async function sync(db, env, ch, origin) {
   if (stm.length) await db.batch(stm);
   // After the save: tell the channel manager (mock).
   const svc = services(env, db, origin, next);
-  const pushed = await pushChannel(next, keys, svc);
-  for (const b of toBeds24) await svc.beds24.updateBooking(b);
-  return { ok: true, saved: stm.length, channelDays: pushed, warnings: [...new Set(warnings)], rejected, adjusted };
+  // Saved. A Beds24 failure from here on does not fail the save: the unsent part waits in the outbox.
+  const ch2 = await sendToChannel(db, next, svc, keys, toBeds24.map(b => b.id));
+  return { ok: true, saved: stm.length, channelDays: ch2.sent, channel: { pending: ch2.pending, error: ch2.error }, warnings: [...new Set(warnings)], rejected, adjusted };
 }
 
 /* ---------- stage 4: payments ---------- */
@@ -235,6 +324,7 @@ async function channelIn(db, env, origin, payload, source) {
   const m = Core.beds24.toBooking(payload, st.settings);
   if (!D.isDate(m.from) || !D.isDate(m.to) || !(m.to > m.from)) throw new HttpError(400, 'תאריכים לא תקינים בהזמנה מהערוץ');
   const r = Core.channelImport(st, m, { newId, nowIso: nowIso(), nowText: nowText(), depositPct: 0 });
+  if (source === 'pull' && r.action === 'unchanged') return { ok: true, action: 'unchanged', bookingId: r.booking && r.booking.id, overbooked: false };
   const stm = [db.prepare('INSERT INTO channel_events (received_at, source, payload, result) VALUES (?, ?, ?, ?)').bind(nowIso(), source, JSON.stringify(payload), JSON.stringify({ action: r.action, bookingId: r.booking && r.booking.id, overbooked: !!r.overbooked }))];
   if (r.booking) {
     stm.push(W.booking(db, r.booking));
@@ -245,7 +335,7 @@ async function channelIn(db, env, origin, payload, source) {
   const svc = services(env, db, origin, st);
   if (r.booking) {
     const old = before.find(x => x.id === r.booking.id);
-    await pushChannel(st, [...nightsOf(old), ...nightsOf(r.booking)], svc);
+    if (r.action !== 'unchanged') await sendToChannel(db, st, svc, [...nightsOf(old), ...nightsOf(r.booking)], []);
     if (r.overbooked && st.settings.managerPhone) {
       await svc.whatsapp.send(st.settings.managerPhone, `שים לב: הזמנה מבוקינג (${r.booking.guest.name}, ${D.dm(r.booking.from)}–${D.dm(r.booking.to)}) נכנסה כשיחידה ${r.booking.overbooked.wanted} תפוסה. היא בחניה ביומן${r.booking.overbooked.suggest ? `, יחידה ${r.booking.overbooked.suggest} פנויה` : ''}.`, 'overbooking_alert');
     }
@@ -295,13 +385,15 @@ export async function handle(request, env, ctx) {
     const isMock = (env.INTEGRATIONS || 'mock') === 'mock';
     let m;
 
-    if (path === '/api/health') return json({ app: 'shavit-calendar', stage: 6, integrations: env.INTEGRATIONS || 'mock', beds24: env.BEDS24_MODE || 'mock', beds24Secret: !!env.BEDS24_INVITE_CODE, empty: await isEmpty(db), time: nowIso() });
+    if (path === '/api/health') return json({ app: 'shavit-calendar', stage: 6, integrations: env.INTEGRATIONS || 'mock', beds24: env.BEDS24_MODE || 'mock', beds24Secret: !!env.BEDS24_INVITE_CODE, channel: await channelInfo(db, env), empty: await isEmpty(db), time: nowIso() });
     if (path === '/api/state' && method === 'GET') {
       const st = await loadState(db);
       // Bookings saved before prices were frozen get their current prices frozen once.
       const C = Core.make(() => st), missing = st.bookings.filter(b => b.kind === 'stay' && b.unit && !b.rates);
       if (missing.length) { for (const b of missing) C.freeze(b); await db.batch(missing.map(b => W.booking(db, b))); }
-      return json({ state: st });
+      const work = upkeep(db, env, origin).catch(() => null);
+      if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(work);
+      return json({ state: st, channel: await channelInfo(db, env) });
     }
     if (path === '/api/import' && method === 'POST') {
       const b = await body(request);
@@ -363,26 +455,26 @@ export async function handle(request, env, ctx) {
     }
     if (path === '/api/channel/simulate' && method === 'POST') {
       if (!isMock) throw new HttpError(403, 'סימולציה רק במצב מדומה');
+      if ((env.BEDS24_MODE || 'mock') !== 'mock') throw new HttpError(403, 'Beds24 מחובר באמת, ולכן אין כאן סימולציה: הזמנה מדומה הייתה נשלחת ל-Beds24 האמיתי.');
       const { kind = 'new' } = await body(request);
       const st = await loadState(db, { logLimit: 0 });
       let sample;
       try { sample = globalThis.ShavitProviders.sampleChannelBooking(st, kind, D.todayIL()); } catch (e) { throw new HttpError(404, e.message); }
       return json(Object.assign(await channelIn(db, env, origin, sample, 'simulation'), { sample }));
     }
-    if (path === '/api/channel/pull' && method === 'POST') {
-      const last = await db.prepare("SELECT received_at FROM channel_events WHERE source = 'pull' ORDER BY id DESC LIMIT 1").first();
+    if (path === '/api/channel/pull' && method === 'POST') return json(await pullMissed(db, env, origin, { record: true }));
+    // Send now whatever is waiting for Beds24 (the screens also do this by themselves).
+    if (path === '/api/channel/retry' && method === 'POST') {
       const st = await loadState(db, { logLimit: 0 });
-      const r = await services(env, db, origin, st).beds24.getBookings(last ? last.received_at : D.add(D.todayIL(), -1));
-      const results = [];
-      for (const x of r.data || []) results.push(await channelIn(db, env, origin, x, 'pull'));
-      await db.prepare('INSERT INTO channel_events (received_at, source, payload, result) VALUES (?, ?, ?, ?)').bind(nowIso(), 'pull', '{}', JSON.stringify({ count: results.length })).run();
-      return json({ ok: true, count: results.length, results });
+      const r = await sendToChannel(db, st, services(env, db, origin, st), [], [], { force: true, now: true }); // the manager pressed the button: try right away
+      return json(Object.assign({ ok: !r.pending }, r, { channel: await channelInfo(db, env) }));
     }
     if (path === '/api/channel/full-sync' && method === 'POST') {
       const { days = 365 } = await body(request).catch(() => ({}));
       const st = await loadState(db, { logLimit: 0 });
       const keys = D.range(D.todayIL(), Math.min(+days || 365, 500)).flatMap(d => Core.UNITS.map(u => `${u.id}|${d}`));
-      return json({ ok: true, days: await pushChannel(st, keys, services(env, db, origin, st)) });
+      const r = await sendToChannel(db, st, services(env, db, origin, st), keys, []);
+      return json({ ok: !r.pending, days: r.sent, pending: r.pending, error: r.error });
     }
     // Read-only check of the real Beds24 connection (asks Beds24 for the property and rooms).
     if (path === '/api/channel/beds24/status' && method === 'GET') {
