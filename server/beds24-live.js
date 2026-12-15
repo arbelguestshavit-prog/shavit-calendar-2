@@ -162,7 +162,11 @@ export function beds24Live({ env, db, mock, log, now = nowIso, fetchImpl = (...a
       const q = new URLSearchParams({ roomId, startDate: from, endDate: to, includeNumAvail: 'true', includeMinStay: 'true', includeMaxStay: 'true', includePrices: 'true', includeMultiplier: 'false', includeOverride: 'true' });
       // (override = noCheckIn / noCheckOut / noCheckInOrCheckOut / blackout / none)
       const r = await call('GET', '/inventory/rooms/calendar?' + q);
-      return ((r && r.data && r.data[0]) || {}).calendar || [];
+      const cal = ((r && r.data && r.data[0]) || {}).calendar || [];
+      // Whether Beds24 would actually sell each day (its own availability answer).
+      const a = await call('GET', `/inventory/rooms/availability?roomId=${roomId}&startDate=${from}&endDate=${to}`).catch(() => null);
+      const sell = ((a && a.data && a.data[0]) || {}).availability || {};
+      return { calendar: cal, sellable: sell };
     },
     // Read-only check: is the key accepted, and do our 7 units exist as rooms there?
     async status(expectedRooms) {
