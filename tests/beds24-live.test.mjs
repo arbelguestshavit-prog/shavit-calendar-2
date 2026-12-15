@@ -93,6 +93,7 @@ test('live mode self-test: writes, reads back, creates and deletes a test bookin
       return res(200, { success: true, data: [{ roomId: +q.get('roomId'), calendar: [Object.assign({ from: d, to: d }, c)] }] });
     }
     if (u.pathname === '/v2/inventory/rooms/calendar') { for (const r of body) for (const c of r.calendar) cal[r.roomId + c.from] = Object.assign(cal[r.roomId + c.from] || {}, c); return res(201, [{ success: true }]); }
+    if (u.pathname === '/v2/bookings' && init.method === 'POST' && body[0].id) { Object.assign(books[body[0].id] || {}, body[0]); return res(201, [{ success: true, modified: { id: body[0].id } }]); }
     if (u.pathname === '/v2/bookings' && init.method === 'POST') { const id = ++nextId; books[id] = Object.assign({ id }, body[0]); return res(201, [{ success: true, new: { id } }]); }
     if (u.pathname === '/v2/bookings' && init.method === 'GET') return res(200, { success: true, data: books[q.get('id')] ? [books[q.get('id')]] : [] });
     if (u.pathname === '/v2/bookings' && init.method === 'DELETE') { delete books[q.get('id')]; return res(200, [{ success: true }]); }
