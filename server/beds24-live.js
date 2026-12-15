@@ -85,6 +85,10 @@ export function beds24Live({ env, db, mock, log, now = nowIso, fetchImpl = (...a
       if (!writes) return mock.updateBooking(b);
       return call('POST', '/bookings', mock.buildBooking(b));
     },
+    async getBooking(id) {
+      const r = await call('GET', `/bookings?id=${+id}`);
+      return (r && r.data && r.data[0]) || null;
+    },
     getBookings(modifiedFrom) {
       const q = new URLSearchParams({ modifiedFrom, includeInvoiceItems: 'false' });
       if (env.BEDS24_PROPERTY_ID) q.set('propertyId', env.BEDS24_PROPERTY_ID);
