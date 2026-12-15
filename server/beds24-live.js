@@ -97,7 +97,7 @@ export function beds24Live({ env, db, mock, log, now = nowIso, fetchImpl = (...a
     /* Full round trip on one far-away test day of one unit, cleaned up afterwards:
        price + availability written and read back, then restored; a test booking
        created, found, mapped to our unit, and deleted. Only in "live" mode. */
-    async selfTest({ unit, roomId, date, cleanup = [] }) {
+    async selfTest({ unit, roomId, date, cleanup = [], onCreated = null }) {
       if (!writes) throw new Beds24Error(403, 'בדיקה מלאה אפשרית רק במצב live.');
       const next = new Date(Date.parse(date + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
       const steps = [];
@@ -133,6 +133,7 @@ export function beds24Live({ env, db, mock, log, now = nowIso, fetchImpl = (...a
         const got = await call('GET', `/bookings?id=${bookingId}`);
         const bk = got && got.data && got.data[0];
         step('ההזמנה נמשכה בחזרה מ-Beds24', bk && +bk.id === +bookingId, bk && { arrival: bk.arrival, departure: bk.departure, roomId: bk.roomId, firstName: bk.firstName, lastName: bk.lastName, keys: Object.keys(bk).join(',') });
+        if (onCreated && bookingId) { const w = await onCreated(bookingId); step('ההזמנה הגיעה ליומן לבד (הודעה אוטומטית מ-Beds24)', w.ok, w); }
         const mapped = bk && globalThis.ShavitCore.beds24.toBooking(bk, {});
         step(`ההזמנה מתורגמת ליחידה ${unit} ביומן`, mapped && mapped.unit === unit && mapped.from === date, mapped && { unit: mapped.unit, from: mapped.from, to: mapped.to, guest: mapped.guest && mapped.guest.name });
       } finally {
