@@ -311,14 +311,18 @@
   }
 
   /* ---------- Beds24 v2 mapping (stage 5) ----------
-     Room ids are sample values until the real Beds24 account exists. */
+     Room ids of the Beds24 trial account (property 375079 "צימרים שביט", created 2026-12-15).
+     settings.beds24Rooms can override them per unit. */
+  const BEDS24_PROPERTY = 375079;
+  const BEDS24_ROOMS = { 1: 772086, 2: 772087, 3: 772088, 4: 772089, 5: 772090, 6: 772091, 7: 772092 };
   const beds24 = {
-    roomId: (unit, settings) => ((settings && settings.beds24Rooms) || {})[unit] || 500000 + +unit,
+    propertyId: BEDS24_PROPERTY,
+    rooms: BEDS24_ROOMS,
+    roomId: (unit, settings) => ((settings && settings.beds24Rooms) || {})[unit] || BEDS24_ROOMS[unit] || null,
     unitOf(roomId, settings) {
-      const map = (settings && settings.beds24Rooms) || {};
+      const map = { ...BEDS24_ROOMS, ...((settings && settings.beds24Rooms) || {}) };
       for (const [u, r] of Object.entries(map)) if (+r === +roomId) return +u;
-      const u = +roomId - 500000;
-      return UNITS.some(x => x.id === u) ? u : null;
+      return null;
     },
     // A booking as Beds24 sends it (webhook or GET /bookings) -> our booking fields.
     toBooking(x, settings) {

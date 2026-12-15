@@ -97,7 +97,7 @@ await step('server mode: day restrictions set right in the grid are saved and en
   let r;
   for (let i = 0; i < 20; i++) { await page.waitForTimeout(250); r = (await api('/api/state')).state.rules[`2|${date}`]; if (r && r.maxNights) break; }
   assert.deepEqual(r, { cta: true, ctd: true, maxNights: 5, minNights: 3 }, JSON.stringify(r));
-  const push = (await api('/api/state')).state.apiLog.find(x => x.url.endsWith('/inventory/rooms/calendar') && x.request.some(q => q.roomId === 500002 && q.calendar.some(c => c.from === date && c.closedArrival)));
+  const push = (await api('/api/state')).state.apiLog.find(x => x.url.endsWith('/inventory/rooms/calendar') && x.request.some(q => q.roomId === 772087 && q.calendar.some(c => c.from === date && c.closedArrival)));
   assert.ok(push, 'sent to Booking.com (mock)');
   // A booking arriving that day must ask for confirmation.
   const st = (await api('/api/state')).state;
