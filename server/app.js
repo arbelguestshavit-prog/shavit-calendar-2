@@ -392,6 +392,17 @@ export async function handle(request, env, ctx) {
       const rooms = Object.fromEntries(Core.UNITS.map(u => [u.id, Core.beds24.roomId(u.id, st.settings)]));
       return json(await services(env, db, origin, st).beds24.status(rooms));
     }
+    // Read-only: Beds24's own calendar for one unit next to what the calendar would send.
+    if (path === '/api/channel/beds24/calendar' && method === 'GET') {
+      if ((env.BEDS24_MODE || 'mock') === 'mock') throw new HttpError(403, 'מצב מדומה');
+      const unit = +url.searchParams.get('unit'), from = url.searchParams.get('from'), to = url.searchParams.get('to') || from;
+      if (!Core.UNITS.some(u => u.id === unit) || !D.isDate(from) || !D.isDate(to) || to < from || D.diff(from, to) > 62) throw new HttpError(400, 'יחידה או תאריכים לא תקינים');
+      const st = await loadState(db, { logLimit: 0 });
+      const C = Core.make(() => st);
+      const beds24 = await services(env, db, origin, st).beds24.readCalendar(Core.beds24.roomId(unit, st.settings), from, to);
+      const days = D.range(from, D.diff(from, to) + 1).map(d => ({ date: d, ours: C.channelDay(unit, d), beds24: beds24.find(c => c.from <= d && (c.to || c.from) >= d) || null }));
+      return json({ unit, days });
+    }
     // Full Beds24 test (live mode only): writes one far test day + a test booking, then cleans up.
     if (path === '/api/channel/beds24/selftest' && method === 'POST') {
       if (request.headers.get('sec-fetch-site') !== 'same-origin' && !secretOk(request, url, env.CRON_SECRET)) throw new HttpError(403, 'רק מתוך האתר');
