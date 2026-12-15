@@ -113,7 +113,9 @@ export function beds24Live({ env, db, mock, log, now = nowIso, fetchImpl = (...a
       };
       // Leftovers of an earlier interrupted test run.
       const old = await call('GET', `/bookings?roomId=${roomId}&arrivalFrom=${date}&arrivalTo=${date}`).catch(() => null);
-      for (const x of (old && old.data) || []) if (/selftest|למחיקה/i.test(`${x.firstName || ''} ${x.lastName || ''} ${x.comments || ''}`) || cleanup.map(Number).includes(+x.id)) step('נוקתה הזמנת בדיקה ישנה ' + x.id, true, await cancelAndDelete(x.id));
+      for (const x of (old && old.data) || []) if (/selftest|למחיקה/i.test(`${x.firstName || ''} ${x.lastName || ''} ${x.comments || ''}`) || cleanup.map(Number).includes(+x.id)) step('נוקתה הזמנת בדיקה ישנה ' + x.id, true, { id: x.id, result: await cancelAndDelete(x.id) });
+      const seen = new Set(((old && old.data) || []).map(x => +x.id));
+      for (const id of cleanup.map(Number).filter(id => id && !seen.has(id))) step('נוקתה הזמנת בדיקה ישנה ' + id, true, { id, result: await cancelAndDelete(id) });
       const before = await readDay();
       step('קריאת היום לפני הבדיקה', true, before);
       const avail = await call('GET', `/inventory/rooms/availability?roomId=${roomId}&startDate=${date}&endDate=${date}`).catch(e => ({ error: e.message }));
