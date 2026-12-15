@@ -19,11 +19,12 @@
 
     /* Beds24 API v2 (channel manager -> Booking.com) */
     const beds24 = {
-      pushCalendar(changes) {
+      // The request bodies are shared with the real connection (server/beds24-live.js).
+      buildCalendar(changes) {
         // changes: [{unit, date, price, numAvail, minStay, maxStay, closedArrival, closedDeparture}]
         const byRoom = {};
         for (const c of changes) (byRoom[c.unit] ||= []).push(c);
-        const body = Object.entries(byRoom).map(([unit, list]) => ({
+        return Object.entries(byRoom).map(([unit, list]) => ({
           roomId: C().beds24.roomId(unit, settings()),
           calendar: list.map(c => {
             const e = { from: c.date, to: c.date };
@@ -36,11 +37,17 @@
             return e;
           }),
         }));
+      },
+      buildBooking(b) {
+        return [{ id: b.beds24Id ? +b.beds24Id : b.extRef ? +String(b.extRef).replace(/\D/g, '') : undefined, roomId: b.unit ? C().beds24.roomId(b.unit, settings()) : null, arrival: b.from, departure: b.to, numAdult: +b.adults, numChild: +b.children, status: b.status === 'cancelled' ? 'cancelled' : 'confirmed' }];
+      },
+      pushCalendar(changes) {
+        const body = beds24.buildCalendar(changes);
         return call('Beds24', 'POST', 'https://api.beds24.com/v2/inventory/rooms/calendar', body,
           body.map(r => ({ success: true, modified: { roomId: r.roomId, calendar: r.calendar.length } })));
       },
       updateBooking(b) {
-        const body = [{ id: b.beds24Id ? +b.beds24Id : b.extRef ? +String(b.extRef).replace(/\D/g, '') : undefined, roomId: b.unit ? C().beds24.roomId(b.unit, settings()) : null, arrival: b.from, departure: b.to, numAdult: +b.adults, numChild: +b.children, status: b.status === 'cancelled' ? 'cancelled' : 'confirmed' }];
+        const body = beds24.buildBooking(b);
         return call('Beds24', 'POST', 'https://api.beds24.com/v2/bookings', body,
           [{ success: true, new: !b.extRef && !b.beds24Id, modified: { id: body[0].id || 70000000 + Math.floor(Math.random() * 1e6) } }]);
       },
