@@ -108,12 +108,13 @@ test('live mode self-test: writes, reads back, creates and deletes a test bookin
   t.close();
 });
 
-test('no maximum stay (0) goes to Beds24 as 365, not 0 (Beds24 caps 0 to one night)', async () => {
+test('no maximum stay (0) goes to Beds24 as null (removed), never 0 (Beds24 turned 0 into one night)', async () => {
   const t = await setup();
   await t.call('POST', '/api/channel/full-sync', { days: 3 });
   const push = (await t.log()).filter(x => x.url.endsWith('/inventory/rooms/calendar')).flatMap(x => x.request.flatMap(r => r.calendar));
   assert.ok(push.length);
-  assert.ok(push.every(c => c.maxStay >= 1), JSON.stringify(push.find(c => !(c.maxStay >= 1))));
+  assert.ok(push.every(c => c.maxStay === null || (c.maxStay >= 1 && c.maxStay <= 364)), JSON.stringify(push.find(c => !(c.maxStay === null || c.maxStay >= 1))));
+  assert.ok(push.every(c => !('closedArrival' in c) && ['none', 'noCheckIn', 'noCheckOut', 'noCheckInOrCheckOut'].includes(c.override)));
   t.close();
 });
 

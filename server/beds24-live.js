@@ -79,7 +79,12 @@ export function beds24Live({ env, db, mock, log, now = nowIso, fetchImpl = (...a
     mode,
     pushCalendar(changes) {
       if (!writes) return mock.pushCalendar(changes);
-      return call('POST', '/inventory/rooms/calendar', mock.buildCalendar(changes));
+      return call('POST', '/inventory/rooms/calendar', mock.buildCalendar(changes)).then(r => {
+        // Beds24 answers 200 even when single rooms fail: surface those.
+        const bad = (Array.isArray(r) ? r : []).filter(x => x && (x.success === false || (x.errors && x.errors.length)));
+        if (bad.length) throw new Beds24Error(502, 'Beds24 לא קיבל חלק מהעדכונים: ' + JSON.stringify(bad).slice(0, 300));
+        return r;
+      });
     },
     updateBooking(b) {
       if (!writes) return mock.updateBooking(b);
@@ -155,6 +160,7 @@ export function beds24Live({ env, db, mock, log, now = nowIso, fetchImpl = (...a
     // Read-only: what Beds24 holds for one room over some days (to compare with the calendar).
     async readCalendar(roomId, from, to) {
       const q = new URLSearchParams({ roomId, startDate: from, endDate: to, includeNumAvail: 'true', includeMinStay: 'true', includeMaxStay: 'true', includePrices: 'true', includeMultiplier: 'false', includeOverride: 'true' });
+      // (override = noCheckIn / noCheckOut / noCheckInOrCheckOut / blackout / none)
       const r = await call('GET', '/inventory/rooms/calendar?' + q);
       return ((r && r.data && r.data[0]) || {}).calendar || [];
     },
