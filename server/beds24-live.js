@@ -93,7 +93,7 @@ export function beds24Live({ env, db, mock, log, now = nowIso, fetchImpl = (...a
     /* Full round trip on one far-away test day of one unit, cleaned up afterwards:
        price + availability written and read back, then restored; a test booking
        created, found, mapped to our unit, and deleted. Only in "live" mode. */
-    async selfTest({ unit, roomId, date }) {
+    async selfTest({ unit, roomId, date, cleanup = [] }) {
       if (!writes) throw new Beds24Error(403, 'בדיקה מלאה אפשרית רק במצב live.');
       const next = new Date(Date.parse(date + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
       const steps = [];
@@ -103,8 +103,17 @@ export function beds24Live({ env, db, mock, log, now = nowIso, fetchImpl = (...a
         const cal = ((r && r.data && r.data[0]) || {}).calendar || [];
         return cal.find(c => c.from <= date && (c.to || c.from) >= date) || {};
       };
+      const cancelAndDelete = async id => {
+        await call('POST', '/bookings', [{ id: +id, status: 'cancelled' }]).catch(() => null);
+        return call('DELETE', `/bookings?id=${id}`).catch(e => ({ error: e.message }));
+      };
+      // Leftovers of an earlier interrupted test run.
+      const old = await call('GET', `/bookings?roomId=${roomId}&arrivalFrom=${date}&arrivalTo=${date}`).catch(() => null);
+      for (const x of (old && old.data) || []) if (/selftest|למחיקה/i.test(`${x.firstName || ''} ${x.lastName || ''} ${x.comments || ''}`) || cleanup.map(Number).includes(+x.id)) step('נוקתה הזמנת בדיקה ישנה ' + x.id, true, await cancelAndDelete(x.id));
       const before = await readDay();
       step('קריאת היום לפני הבדיקה', true, before);
+      const avail = await call('GET', `/inventory/rooms/availability?roomId=${roomId}&startDate=${date}&endDate=${date}`).catch(e => ({ error: e.message }));
+      step('מידע: זמינות לפי Beds24', true, avail && (avail.data || avail));
       let bookingId = null;
       try {
         await call('POST', '/inventory/rooms/calendar', [{ roomId, calendar: [{ from: date, to: date, price1: 999, numAvail: 1 }] }]);
@@ -112,19 +121,19 @@ export function beds24Live({ env, db, mock, log, now = nowIso, fetchImpl = (...a
         step('מחיר נשלח ונקרא בחזרה (999)', +after.price1 === 999, after);
         step('זמינות נשלחה ונקראה בחזרה (1)', +after.numAvail === 1, after);
 
-        const created = await call('POST', '/bookings', [{ roomId, arrival: date, departure: next, numAdult: 2, numChild: 0, status: 'confirmed', firstName: 'בדיקה', lastName: 'יומן שביט - למחיקה' }]);
+        const created = await call('POST', '/bookings', [{ roomId, arrival: date, departure: next, numAdult: 2, numChild: 0, status: 'confirmed', firstName: 'TEST', lastName: 'shavit-selftest-delete', comments: 'בדיקה אוטומטית של יומן שביט - למחיקה' }]);
         const c0 = Array.isArray(created) ? created[0] : created;
         bookingId = c0 && ((c0.new && c0.new.id) || (c0.modified && c0.modified.id) || c0.id);
         step('הזמנת בדיקה נוצרה ב-Beds24', c0 && c0.success && bookingId, { id: bookingId });
 
         const got = await call('GET', `/bookings?id=${bookingId}`);
         const bk = got && got.data && got.data[0];
-        step('ההזמנה נמשכה בחזרה מ-Beds24', bk && +bk.id === +bookingId, bk && { arrival: bk.arrival, departure: bk.departure, roomId: bk.roomId });
+        step('ההזמנה נמשכה בחזרה מ-Beds24', bk && +bk.id === +bookingId, bk && { arrival: bk.arrival, departure: bk.departure, roomId: bk.roomId, firstName: bk.firstName, lastName: bk.lastName, keys: Object.keys(bk).join(',') });
         const mapped = bk && globalThis.ShavitCore.beds24.toBooking(bk, {});
         step(`ההזמנה מתורגמת ליחידה ${unit} ביומן`, mapped && mapped.unit === unit && mapped.from === date, mapped && { unit: mapped.unit, from: mapped.from, to: mapped.to, guest: mapped.guest && mapped.guest.name });
       } finally {
         if (bookingId) {
-          const del = await call('DELETE', `/bookings?id=${bookingId}`).catch(e => ({ error: e.message }));
+          const del = await cancelAndDelete(bookingId);
           const gone = await call('GET', `/bookings?id=${bookingId}`).catch(() => null);
           step('הזמנת הבדיקה נמחקה', !(gone && gone.data && gone.data.length), del);
         }

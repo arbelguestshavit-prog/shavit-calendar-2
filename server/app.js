@@ -378,8 +378,8 @@ export async function handle(request, env, ctx) {
       if (request.headers.get('sec-fetch-site') !== 'same-origin' && !secretOk(request, url, env.CRON_SECRET)) throw new HttpError(403, 'רק מתוך האתר');
       if ((env.BEDS24_MODE || 'mock') !== 'live') throw new HttpError(403, 'בדיקה מלאה אפשרית רק במצב live.');
       const st = await loadState(db, { logLimit: 0 });
-      const unit = 7, date = D.add(D.todayIL(), 330);
-      return json(await services(env, db, origin, st).beds24.selfTest({ unit, roomId: Core.beds24.roomId(unit, st.settings), date }));
+      const unit = 7, date = D.add(D.todayIL(), 330), req = await body(request).catch(() => ({}));
+      return json(await services(env, db, origin, st).beds24.selfTest({ unit, roomId: Core.beds24.roomId(unit, st.settings), date, cleanup: Array.isArray(req.cleanup) ? req.cleanup : [] }));
     }
     if (path === '/api/channel/events' && method === 'GET') {
       const r = await db.prepare('SELECT id, received_at, source, payload, result FROM channel_events ORDER BY id DESC LIMIT 50').all();
