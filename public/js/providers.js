@@ -31,7 +31,7 @@
             if (c.price != null) e.price1 = c.price;
             if (c.numAvail != null) e.numAvail = c.numAvail;
             if (c.minStay != null) e.minStay = c.minStay;
-            if (c.maxStay != null) e.maxStay = c.maxStay; // 0 = no maximum
+            if (c.maxStay != null) e.maxStay = +c.maxStay > 0 ? +c.maxStay : 365; // our 0 = no maximum; Beds24 caps 0 to 1 night, so send 365
             if (c.closedArrival != null) e.closedArrival = c.closedArrival;
             if (c.closedDeparture != null) e.closedDeparture = c.closedDeparture;
             return e;
