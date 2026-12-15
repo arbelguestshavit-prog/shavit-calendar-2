@@ -213,6 +213,22 @@ function zcreditEvent(x) {
 }
 
 /* ---------- stage 5: bookings coming in from the channel manager ---------- */
+async function channelPing(db, env, origin, payload) {
+  const p = payload && payload.booking ? payload.booking : payload || {};
+  const id = +p.id;
+  if (!id) throw new HttpError(400, 'אין מזהה הזמנה');
+  const st = await loadState(db, { logLimit: 0 });
+  const r = await services(env, db, origin, st).beds24.getBooking(id);
+  if (r) {
+    if (+r.propertyId !== +Core.beds24.propertyId) return { ok: true, action: 'ignored', reason: 'נכס אחר' };
+    return channelIn(db, env, origin, r, 'webhook');
+  }
+  // Beds24 no longer has it (deleted): cancel our copy, if we have one.
+  const ours = st.bookings.find(b => b.beds24Id === String(id));
+  if (!ours || ours.status === 'cancelled') return { ok: true, action: 'ignored', reason: 'לא נמצאה' };
+  return channelIn(db, env, origin, { id, status: 'cancelled', roomId: Core.beds24.roomId(ours.unit, st.settings), arrival: ours.from, departure: ours.to, firstName: ours.guest && ours.guest.name }, 'webhook');
+}
+
 async function channelIn(db, env, origin, payload, source) {
   const st = await loadState(db, { logLimit: 0 });
   const before = clone(st.bookings);
@@ -339,6 +355,9 @@ export async function handle(request, env, ctx) {
 
     // Stage 5: channel manager.
     if (path === '/api/channel/beds24/webhook' && method === 'POST') {
+      // Real connection: the webhook is only a "something changed" ping. We never trust its
+      // content: the booking is fetched again from Beds24 with our own key, so no secret is needed.
+      if ((env.BEDS24_MODE || 'mock') !== 'mock') return json(await channelPing(db, env, origin, await body(request)));
       if (!secretOk(request, url, env.BEDS24_WEBHOOK_SECRET)) throw new HttpError(403, 'סוד לא נכון');
       return json(await channelIn(db, env, origin, await body(request), 'webhook'));
     }
