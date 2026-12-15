@@ -400,7 +400,7 @@ export async function handle(request, env, ctx) {
       const st = await loadState(db, { logLimit: 0 });
       const C = Core.make(() => st);
       const beds24 = await services(env, db, origin, st).beds24.readCalendar(Core.beds24.roomId(unit, st.settings), from, to);
-      const days = D.range(from, D.diff(from, to) + 1).map(d => ({ date: d, ours: C.channelDay(unit, d), beds24: beds24.find(c => c.from <= d && (c.to || c.from) >= d) || null }));
+      const days = D.range(from, D.diff(from, to) + 1).map(d => ({ date: d, ours: C.channelDay(unit, d), beds24: beds24.calendar.find(c => c.from <= d && (c.to || c.from) >= d) || null, sellable: beds24.sellable[d] }));
       return json({ unit, days });
     }
     // Full Beds24 test (live mode only): writes one far test day + a test booking, then cleans up.
