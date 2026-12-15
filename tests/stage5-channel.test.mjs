@@ -15,7 +15,7 @@ test('the webhook needs the secret', async () => {
 test('a new Booking.com booking lands on its unit, links a guest card and closes the dates', async () => {
   const t = await setup();
   const from = freeSlot(await t.state(), 3, 2);
-  const r = await hook(t, { booking: { id: 71234567, apiReference: '5550001', roomId: 500003, status: 'confirmed', arrival: from, departure: D.add(from, 2), numAdult: 2, numChild: 1, firstName: 'Lena', lastName: 'Hoffmann', mobile: '+49 151 1234567', price: 2600 } });
+  const r = await hook(t, { booking: { id: 71234567, apiReference: '5550001', roomId: 772088, status: 'confirmed', arrival: from, departure: D.add(from, 2), numAdult: 2, numChild: 1, firstName: 'Lena', lastName: 'Hoffmann', mobile: '+49 151 1234567', price: 2600 } });
   assert.equal(r.status, 200); assert.equal(r.data.action, 'created'); assert.equal(r.data.overbooked, false);
   const st = await t.state();
   const b = st.bookings.find(x => x.id === r.data.bookingId);
@@ -31,7 +31,7 @@ test('a new Booking.com booking lands on its unit, links a guest card and closes
 test('the same webhook twice changes nothing; a change moves the dates; a cancel frees the unit', async () => {
   const t = await setup();
   const from = freeSlot(await t.state(), 4, 3);
-  const body = { id: 71000001, apiReference: '5550002', roomId: 500004, status: 'confirmed', arrival: from, departure: D.add(from, 2), numAdult: 2, firstName: 'James', lastName: 'Carter' };
+  const body = { id: 71000001, apiReference: '5550002', roomId: 772089, status: 'confirmed', arrival: from, departure: D.add(from, 2), numAdult: 2, firstName: 'James', lastName: 'Carter' };
   const r1 = await hook(t, body);
   assert.equal((await hook(t, body)).data.action, 'unchanged');
   const r3 = await hook(t, Object.assign({}, body, { departure: D.add(from, 3) }));
@@ -53,7 +53,7 @@ test('overbooking: the booking waits in parking, nothing is double-booked, the m
   await t.call('POST', '/api/sync', { settings: { payProvider: 'zcredit', depositPct: 30, managerPhone: '058-0000000' } });
   const st = await t.state();
   const taken = st.bookings.find(x => x.kind === 'stay' && x.unit === 2 && x.status === 'confirmed' && x.from > D.todayIL());
-  const r = await hook(t, { id: 71000002, apiReference: '5550003', roomId: 500002, status: 'confirmed', arrival: taken.from, departure: taken.to, numAdult: 2, firstName: 'Marco', lastName: 'Rossi' });
+  const r = await hook(t, { id: 71000002, apiReference: '5550003', roomId: 772087, status: 'confirmed', arrival: taken.from, departure: taken.to, numAdult: 2, firstName: 'Marco', lastName: 'Rossi' });
   assert.equal(r.data.overbooked, true);
   const after = await t.state();
   const b = after.bookings.find(x => x.id === r.data.bookingId);
@@ -65,7 +65,7 @@ test('overbooking: the booking waits in parking, nothing is double-booked, the m
 
 test('a cancel for a booking we never had is ignored', async () => {
   const t = await setup();
-  const r = await hook(t, { id: 79999999, roomId: 500001, status: 'cancelled', arrival: '2027-05-01', departure: '2027-05-02' });
+  const r = await hook(t, { id: 79999999, roomId: 772086, status: 'cancelled', arrival: '2027-05-01', departure: '2027-05-02' });
   assert.equal(r.data.action, 'ignored');
   t.close();
 });
@@ -76,13 +76,13 @@ test('saving prices and rules pushes them to Booking.com; a moved Booking.com bo
   await t.call('POST', '/api/sync', { ov: { booking: { [`5|${d}`]: { price: 1999 } }, direct: { [`5|${d}`]: { price: 1500 } } }, rules: { [`5|${d}`]: { minNights: 3, maxNights: 7, ctd: true } } });
   const push = calendarPushes(await t.log()).at(-1).request;
   assert.equal(push.length, 1);
-  assert.deepEqual(push[0], { roomId: 500005, calendar: [{ from: d, to: d, price1: 1999, numAvail: push[0].calendar[0].numAvail, minStay: 3, maxStay: 7, closedArrival: false, closedDeparture: true }] });
+  assert.deepEqual(push[0], { roomId: 772090, calendar: [{ from: d, to: d, price1: 1999, numAvail: push[0].calendar[0].numAvail, minStay: 3, maxStay: 7, closedArrival: false, closedDeparture: true }] });
   const st = await t.state();
   const bk = st.bookings.find(x => x.source === 'booking' && x.kind === 'stay' && x.unit && x.from > D.todayIL());
   const free = [1, 2, 3, 4].find(u => u !== bk.unit && !Core.make(() => st).conflicts(u, bk.from, bk.to).length);
   if (free) {
     await t.call('POST', '/api/sync', { bookings: { [bk.id]: Object.assign({}, bk, { unit: free }) } });
-    assert.ok((await t.log()).some(x => x.url.endsWith('/v2/bookings') && x.request[0].roomId === 500000 + free));
+    assert.ok((await t.log()).some(x => x.url.endsWith('/v2/bookings') && x.request[0].roomId === 772085 + free));
   }
   t.close();
 });

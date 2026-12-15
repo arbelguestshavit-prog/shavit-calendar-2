@@ -6,6 +6,7 @@ import '../public/js/core.js';
 import '../public/js/providers.js';
 import { loadState, isEmpty, importStatements, W } from './db.js';
 import { payPage, simplePage } from './pay-page.js';
+import { beds24Live, Beds24Error } from './beds24-live.js';
 
 const Core = globalThis.ShavitCore;
 const D = Core.dates;
@@ -30,10 +31,13 @@ async function body(req) { try { return await req.json(); } catch (e) { throw ne
 function services(env, db, origin, st) {
   const mode = env.INTEGRATIONS || 'mock';
   if (mode !== 'mock') throw new HttpError(503, 'חיבורים אמיתיים עוד לא אושרו. INTEGRATIONS חייב להיות "mock".');
-  return globalThis.ShavitProviders.make({
-    now: nowText, base: origin, settings: () => (st && st.settings) || {},
-    log: e => W.log(db, e).run(),
-  });
+  const log = e => W.log(db, e).run();
+  const svc = globalThis.ShavitProviders.make({ now: nowText, base: origin, settings: () => (st && st.settings) || {}, log });
+  // Beds24 alone may be real (BEDS24_MODE "read" or "live"); everything else stays simulated.
+  if ((env.BEDS24_MODE || 'mock') !== 'mock') {
+    svc.beds24 = beds24Live({ env, db, mock: svc.beds24, log, now: nowText, fetchImpl: typeof env.BEDS24_FETCH === 'function' ? env.BEDS24_FETCH : undefined });
+  }
+  return svc;
 }
 
 /* ---------- checking incoming bookings ---------- */
@@ -275,7 +279,7 @@ export async function handle(request, env, ctx) {
     const isMock = (env.INTEGRATIONS || 'mock') === 'mock';
     let m;
 
-    if (path === '/api/health') return json({ app: 'shavit-calendar', stage: 6, integrations: env.INTEGRATIONS || 'mock', empty: await isEmpty(db), time: nowIso() });
+    if (path === '/api/health') return json({ app: 'shavit-calendar', stage: 6, integrations: env.INTEGRATIONS || 'mock', beds24: env.BEDS24_MODE || 'mock', beds24Secret: !!env.BEDS24_INVITE_CODE, empty: await isEmpty(db), time: nowIso() });
     if (path === '/api/state' && method === 'GET') {
       const st = await loadState(db);
       // Bookings saved before prices were frozen get their current prices frozen once.
@@ -361,6 +365,14 @@ export async function handle(request, env, ctx) {
       const keys = D.range(D.todayIL(), Math.min(+days || 365, 500)).flatMap(d => Core.UNITS.map(u => `${u.id}|${d}`));
       return json({ ok: true, days: await pushChannel(st, keys, services(env, db, origin, st)) });
     }
+    // Read-only check of the real Beds24 connection (asks Beds24 for the property and rooms).
+    if (path === '/api/channel/beds24/status' && method === 'GET') {
+      const mode = env.BEDS24_MODE || 'mock';
+      if (mode === 'mock') return json({ connected: false, mode, message: 'מצב מדומה: לא נשלח כלום ל-Beds24.' });
+      const st = await loadState(db, { logLimit: 0 });
+      const rooms = Object.fromEntries(Core.UNITS.map(u => [u.id, Core.beds24.roomId(u.id, st.settings)]));
+      return json(await services(env, db, origin, st).beds24.status(rooms));
+    }
     if (path === '/api/channel/events' && method === 'GET') {
       const r = await db.prepare('SELECT id, received_at, source, payload, result FROM channel_events ORDER BY id DESC LIMIT 50').all();
       return json({ events: (r.results || []).map(x => Object.assign(x, { payload: JSON.parse(x.payload), result: JSON.parse(x.result || 'null') })) });
@@ -406,6 +418,7 @@ export async function handle(request, env, ctx) {
 
     throw new HttpError(404, 'לא נמצא');
   } catch (e) {
+    if (e instanceof Beds24Error) return json({ error: e.message }, e.status);
     if (e instanceof HttpError) return json(Object.assign({ error: e.message }, e.data || {}), e.status);
     console.error(e);
     return json({ error: 'תקלה בשרת: ' + (e && e.message) }, 500);

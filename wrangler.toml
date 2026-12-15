@@ -15,5 +15,9 @@ migrations_dir = "migrations"
 # "mock" = every outside service (Beds24, Z-Credit, iCount, WhatsApp) is simulated.
 # Do not change this until real connections are explicitly approved.
 INTEGRATIONS = "mock"
+# Beds24 only: "mock" (nothing sent), "read" (real reads: connection check + pulling
+# bookings; writes stay simulated) or "live" (real prices/availability/bookings too).
+# Needs the encrypted secret BEDS24_INVITE_CODE in Cloudflare. Change only with the manager's OK.
+BEDS24_MODE = "read"
 # "1" allows "reset sample data". Turn off when real data goes in.
 DEMO_MODE = "1"
