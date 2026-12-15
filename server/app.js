@@ -373,6 +373,14 @@ export async function handle(request, env, ctx) {
       const rooms = Object.fromEntries(Core.UNITS.map(u => [u.id, Core.beds24.roomId(u.id, st.settings)]));
       return json(await services(env, db, origin, st).beds24.status(rooms));
     }
+    // Full Beds24 test (live mode only): writes one far test day + a test booking, then cleans up.
+    if (path === '/api/channel/beds24/selftest' && method === 'POST') {
+      if (request.headers.get('sec-fetch-site') !== 'same-origin' && !secretOk(request, url, env.CRON_SECRET)) throw new HttpError(403, 'רק מתוך האתר');
+      if ((env.BEDS24_MODE || 'mock') !== 'live') throw new HttpError(403, 'בדיקה מלאה אפשרית רק במצב live.');
+      const st = await loadState(db, { logLimit: 0 });
+      const unit = 7, date = D.add(D.todayIL(), 330);
+      return json(await services(env, db, origin, st).beds24.selfTest({ unit, roomId: Core.beds24.roomId(unit, st.settings), date }));
+    }
     if (path === '/api/channel/events' && method === 'GET') {
       const r = await db.prepare('SELECT id, received_at, source, payload, result FROM channel_events ORDER BY id DESC LIMIT 50').all();
       return json({ events: (r.results || []).map(x => Object.assign(x, { payload: JSON.parse(x.payload), result: JSON.parse(x.result || 'null') })) });

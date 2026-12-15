@@ -79,3 +79,30 @@ test('bad invite code: clear Hebrew error', async () => {
   assert.equal(r.status, 502); assert.match(r.data.error, /קוד/);
   t.close();
 });
+
+test('live mode self-test: writes, reads back, creates and deletes a test booking, restores the day', async () => {
+  const cal = {}, books = {};
+  let nextId = 900;
+  const res = (status, data) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+  const fetch = async (url, init) => {
+    const u = new URL(url), q = u.searchParams, h = init.headers || {}, body = init.body ? JSON.parse(init.body) : null;
+    if (u.pathname === '/v2/authentication/setup') return res(200, { token: 'T1', expiresIn: 86400, refreshToken: 'R1' });
+    if (h.token !== 'T1') return res(401, {});
+    if (u.pathname === '/v2/inventory/rooms/calendar' && init.method === 'GET') {
+      const d = q.get('startDate'), c = cal[q.get('roomId') + d] || {};
+      return res(200, { success: true, data: [{ roomId: +q.get('roomId'), calendar: [Object.assign({ from: d, to: d }, c)] }] });
+    }
+    if (u.pathname === '/v2/inventory/rooms/calendar') { for (const r of body) for (const c of r.calendar) cal[r.roomId + c.from] = Object.assign(cal[r.roomId + c.from] || {}, c); return res(201, [{ success: true }]); }
+    if (u.pathname === '/v2/bookings' && init.method === 'POST') { const id = ++nextId; books[id] = Object.assign({ id }, body[0]); return res(201, [{ success: true, new: { id } }]); }
+    if (u.pathname === '/v2/bookings' && init.method === 'GET') return res(200, { success: true, data: books[q.get('id')] ? [books[q.get('id')]] : [] });
+    if (u.pathname === '/v2/bookings' && init.method === 'DELETE') { delete books[q.get('id')]; return res(200, [{ success: true }]); }
+    return res(404, {});
+  };
+  const t = await setup({ BEDS24_MODE: 'live', BEDS24_INVITE_CODE: 'C', BEDS24_FETCH: fetch });
+  assert.equal((await t.call('POST', '/api/channel/beds24/selftest', {})).status, 403, 'needs same-origin');
+  const r = await t.call('POST', '/api/channel/beds24/selftest', {}, { 'sec-fetch-site': 'same-origin' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.ok(r.data.ok, JSON.stringify(r.data.steps, null, 1));
+  assert.equal(Object.keys(books).length, 0);
+  t.close();
+});
