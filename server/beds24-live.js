@@ -152,6 +152,12 @@ export function beds24Live({ env, db, mock, log, now = nowIso, fetchImpl = (...a
       }
       return { ok: steps.every(x => x.ok), unit, roomId, date, steps };
     },
+    // Read-only: what Beds24 holds for one room over some days (to compare with the calendar).
+    async readCalendar(roomId, from, to) {
+      const q = new URLSearchParams({ roomId, startDate: from, endDate: to, includeNumAvail: 'true', includeMinStay: 'true', includeMaxStay: 'true', includePrices: 'true', includeMultiplier: 'false', includeOverride: 'true' });
+      const r = await call('GET', '/inventory/rooms/calendar?' + q);
+      return ((r && r.data && r.data[0]) || {}).calendar || [];
+    },
     // Read-only check: is the key accepted, and do our 7 units exist as rooms there?
     async status(expectedRooms) {
       const r = await call('GET', '/properties?includeAllRooms=true');
