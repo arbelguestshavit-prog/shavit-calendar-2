@@ -161,7 +161,10 @@ export function beds24Live({ env, db, mock, log, now = nowIso, fetchImpl = (...a
         const room = rooms.find(x => +x.id === +id);
         return { unit: +unit, roomId: id, found: !!room, name: room ? room.name : null };
       });
-      return { connected: true, mode, writes, properties: props.map(p => ({ id: p.id, name: p.name })), units, allUnitsFound: units.every(u => u.found) };
+      const d = await call('GET', '/authentication/details').catch(() => null);
+      const scopes = (d && ((d.token && d.token.scopes) || d.scopes)) || [];
+      const personal = scopes.some(x => /bookings-personal/.test(x));
+      return { connected: true, mode, writes, scopes, guestDetails: personal, properties: props.map(p => ({ id: p.id, name: p.name })), units, allUnitsFound: units.every(u => u.found) };
     },
   };
 }
