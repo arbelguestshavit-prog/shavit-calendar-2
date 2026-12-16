@@ -462,4 +462,5 @@ td.btns{display:flex;flex-wrap:wrap;gap:4px}
 .chanbox{border:1px solid #cfd8e6;border-inline-start:5px solid #2f6b4f;border-radius:12px;background:#fff;padding:12px 16px;margin:0 0 16px}
 .chanbox.bad{border-inline-start-color:#c62828}
 .chanbox .btns{margin-top:8px}
+.ops b.ok{color:var(--ok)}
 .wabar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:-6px 0 14px;padding:8px 10px;background:#f3fbf6;border:1px solid #bfe9cf;border-radius:12px}.wabar .btn.wa[disabled]{opacity:.5;cursor:not-allowed}

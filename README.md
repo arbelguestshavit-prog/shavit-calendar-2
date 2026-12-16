@@ -49,6 +49,13 @@
 - פתוחים בלי כניסה (לאורחים ולשירותים חיצוניים, לכל אחד הגנה משלו): לינק התשלום `/pay/<token>`, `/api/pay/callback/*` (סוד), `/api/channel/beds24/webhook` (התוכן לא נאמן, נשלף מחדש), `/api/reminders/run` עם הכותרת `x-shavit-secret`.
 - הקוד: `server/auth.js`, `functions/_middleware.js`, בדיקות `tests/login.test.mjs`.
 
+## גיבוי (גיבוי לילי ל-Google Drive כבוי כרגע)
+- `/api/backup/download`: כל מסד הנתונים כקובץ JSON אחד (כל הטבלאות). כפתור "הורדת גיבוי למחשב" במסך "חיבורים מדומים". דורש כניסה.
+- `/api/backup/restore` (POST, דורש כניסה, `confirm: "שחזור"`): מחזיר גיבוי למסד הנתונים, הכול או כלום.
+- גיבוי לילי: `tools/drive-backup.gs` רץ בחשבון Google של המנהל (Apps Script), כל לילה ב-02:00, שומר בתיקייה "גיבוי יומן שביט" ומשאיר רק את 30 האחרונים. אין מפתחות Google בשרת.
+- כדי להפעיל: ההוראות שבראש `tools/drive-backup.gs`. הסקריפט יוצר קוד סודי (makeToken), והקוד נשמר ב-Cloudflare כ-Secret בשם `BACKUP_TOKEN`. בלי `BACKUP_TOKEN` הגיבוי הלילי כבוי.
+- הקוד: `server/backup.js`, בדיקות `tests/backup.test.mjs`.
+
 ## איך מריצים על המחשב
 צריך Node.js 22 ומעלה.
 ```
