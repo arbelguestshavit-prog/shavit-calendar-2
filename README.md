@@ -45,7 +45,7 @@
 - `/api/backup/download`: כל מסד הנתונים כקובץ JSON אחד (כל הטבלאות). כפתור "הורדת גיבוי למחשב" במסך "חיבורים מדומים". דורש כניסה.
 - `/api/backup/restore` (POST, דורש כניסה, `confirm: "שחזור"`): מחזיר גיבוי למסד הנתונים, הכול או כלום.
 - גיבוי לילי: `tools/drive-backup.gs` רץ בחשבון Google של המנהל (Apps Script), כל לילה ב-02:00, שומר בתיקייה "גיבוי יומן שביט" ומשאיר רק את 30 האחרונים. אין מפתחות Google בשרת.
-- כדי להפעיל: Secret חדש ב-Cloudflare בשם `BACKUP_TOKEN` (מחרוזת אקראית של 24 תווים לפחות), ואז ההוראות שבראש `tools/drive-backup.gs`. בלי `BACKUP_TOKEN` הגיבוי הלילי כבוי.
+- כדי להפעיל: ההוראות שבראש `tools/drive-backup.gs`. הסקריפט יוצר קוד סודי (makeToken), והקוד נשמר ב-Cloudflare כ-Secret בשם `BACKUP_TOKEN`. בלי `BACKUP_TOKEN` הגיבוי הלילי כבוי.
 - הקוד: `server/backup.js`, בדיקות `tests/backup.test.mjs`.
 
 ## איך מריצים על המחשב
