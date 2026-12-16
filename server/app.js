@@ -356,6 +356,31 @@ export async function handle(request, env, ctx) {
       await db.batch(importStatements(db, b.state));
       return json({ ok: true, bookings: b.state.bookings.length });
     }
+    // One-time move from another system, in small parts so no single request runs long.
+    // step "start" empties the calendar (demo mode only), "rows" adds prepared rows, "finish" writes settings.
+    // Bookings arrive ready (frozen prices, numbers, pay links): this route only checks and stores them.
+    if (path === '/api/import/part' && method === 'POST') {
+      if (env.DEMO_MODE !== '1') throw new HttpError(403, 'טעינה בחלקים אפשרית רק במצב הדגמה.');
+      const b = await body(request), stm = [];
+      if (b.step === 'start') {
+        stm.push(...importStatements(db, { bookings: [], guests: [], periods: b.periods || [], settings: b.settings || {}, addonCatalog: b.addonCatalog || [] }));
+      } else if (b.step === 'rows') {
+        const n = (b.guests || []).length + (b.bookings || []).length + Object.keys(b.rules || {}).length + Object.keys(b.prices || {}).length;
+        if (n > 1000) throw new HttpError(400, 'חלק גדול מדי');
+        for (const g of b.guests || []) { if (!g || !g.id) throw new HttpError(400, 'אורח בלי מזהה'); stm.push(W.guest(db, g)); }
+        for (const x of b.bookings || []) {
+          cleanBooking(x);
+          if (!x.payToken || !x.num || (x.kind === 'stay' && x.unit && !x.rates)) throw new HttpError(400, `הזמנה ${x.id} לא מוכנה`);
+          stm.push(W.booking(db, x));
+        }
+        for (const [k, r] of Object.entries(b.rules || {})) stm.push(W.rule(db, k, r));
+        for (const [k, o] of Object.entries(b.prices || {})) stm.push(W.price(db, 'direct', k, o));
+      } else if (b.step === 'finish') {
+        stm.push(W.setting(db, 'settings', b.settings || {}), W.setting(db, 'addonCatalog', b.addonCatalog || []));
+      } else throw new HttpError(400, 'שלב לא מוכר');
+      if (stm.length) await db.batch(stm);
+      return json({ ok: true, step: b.step, rows: stm.length });
+    }
     if (path === '/api/sync' && method === 'POST') return json(await sync(db, env, await body(request), origin));
 
     // Bookings, read-only views (for shavit-bot and checks).
