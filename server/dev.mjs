@@ -8,10 +8,10 @@ import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openD1 } from './sqlite-d1.js';
 import { handle } from './app.js';
-import { gate } from './auth.js';
+import { gate, renewCookie } from './auth.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 
 export async function start({ port = 8788, file, env = {} } = {}) {
   if (!file) { await mkdir(join(root, '.data'), { recursive: true }); file = join(root, '.data', 'dev.sqlite'); }
@@ -28,6 +28,8 @@ export async function start({ port = 8788, file, env = {} } = {}) {
         req.bodyBuf = Buffer.concat(chunks);
         const g = await gate(new Request(url, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : req.bodyBuf }), ENV);
         if (g) { res.writeHead(g.status, Object.fromEntries(g.headers)); res.end(Buffer.from(await g.arrayBuffer())); return; }
+        const c = await renewCookie(new Request(url, { method: req.method, headers: req.headers }), ENV);
+        if (c) res.setHeader('set-cookie', c);
       }
       if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/pay/')) {
         let buf = req.bodyBuf;

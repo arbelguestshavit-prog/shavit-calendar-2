@@ -1,11 +1,12 @@
-# Hourly reminder trigger for the calendar. Deploy only after approval:
+# Timer for the calendar's phone alerts (every 5 minutes). Deploy only after approval:
 #   cd cron && wrangler deploy   (and: wrangler secret put CRON_SECRET)
+# The same CRON_SECRET must be set as a secret of the Pages project "shavit-calendar".
 name = "shavit-reminders-cron"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 
 [triggers]
-crons = ["0 * * * *"]
+crons = ["*/5 * * * *"]
 
 [vars]
 CALENDAR_URL = "https://shavit-calendar.pages.dev"

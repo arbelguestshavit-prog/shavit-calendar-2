@@ -4,18 +4,23 @@
      APP_PASSWORD  the password
    Without both of them the site stays closed (fail closed), it never opens by itself.
 
-   After a correct login the browser gets a signed cookie for 30 days. The signature key is
-   made from the user name and password, so changing the password logs every device out.
+   After a correct login the device is remembered for a year (signed cookie). Every visit after
+   the first month renews the year, so a phone that opens the calendar now and then is never asked
+   again. The signature key is made from the user name and password, so changing the password
+   logs every device out at once (the way to shut out a lost phone). "יציאה" logs out one device.
 
    Open without login (guests and outside services need them, each has its own protection):
      /pay/<token>                    the guest's payment link (random token)
      /api/pay/callback/...           payment provider (secret)
      /api/channel/beds24/webhook     Beds24 ping (content is never trusted)
      /api/reminders/run              hourly timer (secret header x-shavit-secret)
+     /api/tasks/notify               5-minute timer for phone alerts (same secret header)
+     /manifest.webmanifest, /sw.js, /icons/...   the home-screen icon and alert helper (no data)
      /api/health                     shows only "is the server up" when not logged in */
 
 export const COOKIE = 'shavit_session';
-const DAYS = 30;
+const DAYS = 365;
+const RENEW_AFTER_DAYS = 30;     // a cookie older than this is renewed on the next visit
 const MAX_FAILS = 8;               // wrong passwords allowed per address...
 const WINDOW_MS = 15 * 60 * 1000;  // ...in 15 minutes, then that address waits
 
@@ -60,6 +65,7 @@ function cookieOf(request, name) {
 }
 
 export function isPublic(path, method) {
+  if ((method === 'GET' || method === 'HEAD') && (path === '/manifest.webmanifest' || path === '/sw.js' || /^\/icons\/[\w.-]+\.png$/.test(path))) return true;
   if (/^\/pay\/[a-z0-9]+(\/simulate)?\/?$/.test(path)) return true;
   if (/^\/api\/pay\/callback\/\w+\/?$/.test(path) && method === 'POST') return true;
   if (path === '/api/channel/beds24/webhook' && method === 'POST') return true;
@@ -92,21 +98,37 @@ export function loginPage({ error = '', next = '/', closed = false } = {}) {
     <label>סיסמה<input name="password" type="password" autocomplete="current-password" required></label>
     ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ''}
     <button type="submit">כניסה</button>
+    <p class="note">המכשיר הזה יזכור אותך לשנה, כך שלא צריך להקליד שוב בכל פתיחה.</p>
   </form>`;
   return `<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>כניסה | יומן צימרים שביט</title>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="יומן שביט"><meta name="theme-color" content="#1a6fe0">
 <style>
   body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f5f9;font-family:Heebo,Arial,sans-serif;color:#1d2433}
   main{background:#fff;border-radius:14px;box-shadow:0 6px 24px rgba(20,30,60,.1);padding:28px 24px;width:min(360px,92vw);box-sizing:border-box}
   h1{margin:0 0 4px;font-size:22px} .brand{color:#1a6fe0;font-weight:800;margin:0 0 18px}
   label{display:block;margin:12px 0;font-weight:500} input{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:12px;font-size:16px;border:1px solid #c9d1df;border-radius:8px}
   button{width:100%;margin-top:10px;padding:12px;font-size:17px;font-weight:700;color:#fff;background:#1a6fe0;border:0;border-radius:8px;cursor:pointer}
-  .err{color:#b3261e;font-weight:500}
+  .err{color:#b3261e;font-weight:500} .note{color:#5b6475;font-size:14px;margin:14px 0 0;text-align:center}
 </style></head><body><main><p class="brand">צימרים שביט · יומן הזמנות</p>${body}</main></body></html>`;
 }
 
 const htmlRes = (text, status = 200, headers = {}) => new Response(text, { status, headers: Object.assign({ 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY' }, headers) });
 const safeNext = n => (typeof n === 'string' && /^\/(?!\/)/.test(n) && !n.startsWith('/login') ? n : '/');
+
+/* Sliding renewal: a logged-in page visit with a cookie older than a month gets a fresh year.
+   Returns the Set-Cookie text, or null. Only for page loads (not every API call). */
+export async function renewCookie(request, env, now = Date.now()) {
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || !(url.pathname === '/' || url.pathname === '/index.html')) return null;
+  const value = cookieOf(request, COOKIE);
+  if (!(await validSession(env, value, now))) return null;
+  const exp = +String(value).split('.')[0];
+  if (exp - now > (DAYS - RENEW_AFTER_DAYS) * 864e5) return null;
+  const secure = url.protocol === 'https:' ? '; Secure' : '';
+  return `${COOKIE}=${await makeSession(env, now)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DAYS * 86400}${secure}`;
+}
 
 /* The gate. Returns a Response when the request is answered here (login page, refusal,
    redirect), or null when the request may go on to the site. */
@@ -149,7 +171,7 @@ export async function gate(request, env) {
 
   if (isPublic(path, method)) return null;
   // The hourly reminders timer proves itself with its own secret.
-  if (path === '/api/reminders/run' && env.CRON_SECRET && request.headers.get('x-shavit-secret') === env.CRON_SECRET) return null;
+  if ((path === '/api/reminders/run' || path === '/api/tasks/notify') && env.CRON_SECRET && request.headers.get('x-shavit-secret') === env.CRON_SECRET) return null;
 
   if (await validSession(env, cookieOf(request, COOKIE))) return null;
 

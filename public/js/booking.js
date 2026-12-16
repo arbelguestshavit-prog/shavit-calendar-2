@@ -4,7 +4,7 @@ const Booking = (() => {
   // Other units in the same order, edited right here on the page (drafts until saved). GRM: saved ones the user removed.
   let G = [], GRM = [], origG = '[]';
   // Unsaved-changes tracking. Fields that are saved on the spot (payments, documents, log...) do not count.
-  const LIVE = ['payments', 'card', 'cardRequest', 'invoices', 'signature', 'log', 'files', 'cards', 'requests', 'charges', 'icount'];
+  const LIVE = ['payments', 'card', 'cardRequest', 'invoices', 'signature', 'log', 'files', 'cards', 'requests', 'charges', 'icount', 'tasks'];
   let snap = '', left = true;
   const sig = () => JSON.stringify([Object.assign({}, F, Object.fromEntries(LIVE.map(k => [k, 0]))), G, GRM.length]);
   function leave(h) { left = true; App.go(h); }
@@ -111,6 +111,7 @@ const Booking = (() => {
       ${waBar(b)}`}
       <div class="bk">
         <div class="bkmain">
+          <section class="card tasks-card"><h2>🔔 תזכורות שלי${Tasks.openOf(b).length ? ` <span class="cnt">${Tasks.openOf(b).length}</span>` : ''}</h2><div id="task-box"></div></section>
           <section class="card"><h2>1. סטטוס ותאריכים</h2>
             <div class="fgrid">
               <label>סוג<select data-k="kind" data-re="1">${opt(KIND, b.kind)}</select></label>
@@ -203,6 +204,7 @@ const Booking = (() => {
         <aside class="bkside"><div class="card sticky" id="sum-box"></div></aside>
       </div>
       <div class="mbar" id="mbar"></div>`;
+    taskBox();
     if (!isBlock) { addonBox(); cardBox(); payBox(); sigBox(); remBox(); filesBox(); if (isStay) grpBox(); }
     summary();
   }
@@ -499,6 +501,17 @@ const Booking = (() => {
     c.addEventListener('pointerup', () => { drawing = false; });
   }
 
+  // The manager's own reminders. On a saved booking they are kept at once (like payments);
+  // on a new booking they are saved with it.
+  function taskBox() { root.querySelector('#task-box').innerHTML = Tasks.editor(F); }
+  function taskChanged(text) {
+    if (!F.isNew && text) log(text);
+    else if (!F.isNew) { const b = Store.get(F.id); if (b) { b.tasks = U.clone(F.tasks); Store.save(); } }
+    taskBox();
+    const h = root.querySelector('.tasks-card h2'), n = Tasks.openOf(F).length;
+    if (h) h.innerHTML = `🔔 תזכורות שלי${n ? ` <span class="cnt">${n}</span>` : ''}`;
+  }
+
   function remBox() {
     const b = F;
     root.querySelector('#rem-box').innerHTML = `<ul class="rems">${reminders().map(r => `
@@ -722,6 +735,7 @@ const Booking = (() => {
 
   function mount(el) {
     root = el;
+    Tasks.bind(root, () => F, taskChanged);
     root.addEventListener('input', e => {
       if (e.target.id === 'cust-q') { custSearch(e.target.value); return; }
       if (e.target.dataset.gk) { gInput(e.target); return; }

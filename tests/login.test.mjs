@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { start } from '../server/dev.mjs';
-import { gate, makeSession, validSession } from '../server/auth.js';
+import { gate, makeSession, validSession, renewCookie } from '../server/auth.js';
 
 const ENV = { APP_USER: 'gefen', APP_PASSWORD: 'Correct-Horse-7' };
 const get = (u, opt = {}) => fetch(u, Object.assign({ redirect: 'manual' }, opt));
@@ -96,8 +96,27 @@ test('changing the password logs every device out; expired session refused', asy
   const old = await makeSession(ENV);
   assert.ok(await validSession(ENV, old));
   assert.equal(await validSession({ APP_USER: 'gefen', APP_PASSWORD: 'New-Pass-9' }, old), false);
-  const expired = await makeSession(ENV, Date.now() - 31 * 864e5);
+  const expired = await makeSession(ENV, Date.now() - 366 * 864e5);
   assert.equal(await validSession(ENV, expired), false);
+  // A login is remembered for a year.
+  assert.ok(await validSession(ENV, await makeSession(ENV, Date.now() - 300 * 864e5)));
+});
+
+test('remembered device: a page visit after the first month renews the year', async () => {
+  const req = (path, cookie) => new Request('https://x.test' + path, { headers: cookie ? { cookie: `shavit_session=${cookie}` } : {} });
+  const fresh = await makeSession(ENV), month = await makeSession(ENV, Date.now() - 40 * 864e5);
+  assert.equal(await renewCookie(req('/', fresh), ENV), null, 'new cookie: nothing to do');
+  const c = await renewCookie(req('/', month), ENV);
+  assert.match(c, /^shavit_session=.+; Max-Age=31536000; Secure$/);
+  assert.equal(await renewCookie(req('/api/state', month), ENV), null, 'only page loads');
+  assert.equal(await renewCookie(req('/', 'bad.sig'), ENV), null, 'never for a bad cookie');
+  // The home-screen icon files open without login (they hold no data).
+  for (const p of ['/manifest.webmanifest', '/sw.js', '/icons/icon-192.png']) assert.equal(await gate(new Request('https://x.test' + p), ENV), null, p);
+  assert.equal((await gate(new Request('https://x.test/icons/../js/data.js'), ENV)).status, 303);
+  // The 5-minute alerts timer gets in with the timer secret only.
+  const env = Object.assign({ CRON_SECRET: 'cron-1' }, ENV);
+  assert.equal(await gate(new Request('https://x.test/api/tasks/notify', { method: 'POST', headers: { 'x-shavit-secret': 'cron-1' } }), env), null);
+  assert.equal((await gate(new Request('https://x.test/api/tasks/notify', { method: 'POST' }), env)).status, 401);
 });
 
 test('hourly reminders timer gets in with its own secret only', async () => {
