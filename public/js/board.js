@@ -77,6 +77,7 @@ const Board = (() => {
         <span><i class="sw blk"></i> חסום</span>${statusLegend()}<span class="muted">לחיצה על הזמנה פותחת חלון קטן עם פרטים ופעולות. גרירה מעבירה ליחידה או לתאריכים אחרים (בטלפון: לחיצה ארוכה ואז גרירה). לחיצה על משבצת ריקה פותחת הזמנה חדשה.</span>
       </div>
       ${recentHtml()}`;
+    armBars();
     if (V.days === 7) return;
     const tc = root.querySelector('.bh.today');
     if (tc) tc.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -198,6 +199,12 @@ const Board = (() => {
     moveTo(b, over.unit, from);
   }
 
+  // While a booking is dragged on a phone the page must not scroll. The blocking listener sits only on the
+  // bookings themselves: one on the whole page made Chrome on Android wait for the page before every swipe,
+  // so the board froze whenever the page was busy.
+  const holdScroll = e => { if (drag && e.cancelable) e.preventDefault(); };
+  function armBars() { root.querySelectorAll('.bar').forEach(b => b.addEventListener('touchmove', holdScroll, { passive: false })); }
+
   function mount(el) {
     root = el;
     render();
@@ -220,7 +227,6 @@ const Board = (() => {
       if (press) { clearTimeout(press.timer); const id = press.id, el = press.el; press = null; if (!e.target.closest || e.target.closest('.bar')) showPop(id, el); }
     });
     window.addEventListener('pointercancel', () => { if (press) clearTimeout(press.timer); press = null; if (drag) endDrag(false); });
-    document.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
     root.addEventListener('contextmenu', e => { if (e.target.closest('.bar')) e.preventDefault(); });
 
     root.addEventListener('click', e => {

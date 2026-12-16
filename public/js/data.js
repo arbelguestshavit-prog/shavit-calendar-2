@@ -188,7 +188,7 @@ const Store = (() => {
   // With a server, nothing is kept in the browser: the data lives in the database only
   // (no stale copy to fall back on by mistake, and nothing left on the device after "יציאה").
   function saveLocal() { if (remote) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage off */ } }
-  function save() { Core.numberBookings(S); saveLocal(); if (remote) schedulePush(); }
+  function save() { Core.numberBookings(S); saveLocal(); if (remote) { dirty = true; schedulePush(); } }
   function reset() {
     // With a server, the data on screen is replaced only after the server agreed to the reset.
     // (Otherwise a refused reset would leave sample data here, and the next save would send it.)
@@ -202,6 +202,9 @@ const Store = (() => {
   let channel = { mode: 'mock', pending: 0, error: '' }; // the channel manager connection, as the server reports it
   let demo = false; // the server says it is in demo mode (sample data, reset allowed)
   let remote = false, synced = null, pushTimer = null, pushing = Promise.resolve();
+  // Something was saved here since the last send. Comparing the whole data (thousands of guests) is slow
+  // on a phone and blocks scrolling, so it is done only when there is something to send.
+  let dirty = false;
   let rev = null;          // the server's change counter that our copy matches
   let unsaved = false;     // changes made here that the server has not confirmed yet
   let down = '';           // the server exists but did not answer at start-up (the screens stay locked)
@@ -236,11 +239,15 @@ const Store = (() => {
     if (b.apiLog === 0 && a.apiLog > 0) c.clearApiLog = true;
     return c;
   }
-  function schedulePush() { clearTimeout(pushTimer); pushTimer = setTimeout(() => { pushing = pushing.then(push); }, 250); }
-  async function push() {
-    if (!remote || !synced) return;
+  function schedulePush() { clearTimeout(pushTimer); pushTimer = setTimeout(() => { pushing = pushing.then(() => push()); }, 250); }
+  function flush(force) { clearTimeout(pushTimer); pushing = pushing.then(() => push(force)); return pushing; }
+  // Sends what changed here. Returns true when something was sent. force: compare even without a save.
+  async function push(force) {
+    if (!remote || !synced) return false;
+    if (!force && !dirty && !unsaved) return false;
+    dirty = false;
     const now = snap(S), c = changes(synced, now);
-    if (!Object.keys(c).length) { if (unsaved) { unsaved = false; ls.del(PEND); } return; }
+    if (!Object.keys(c).length) { if (unsaved) { unsaved = false; ls.del(PEND); } return false; }
     let resync = false;
     // Kept on this device until the server confirms, so a dropped connection, a server error or an
     // expired login never loses a booking: it is sent again (also after logging in again).
@@ -264,22 +271,23 @@ const Store = (() => {
         if (!unsaved) U.toast('השינוי עוד לא נשמר בשרת (אין חיבור). הוא שמור במכשיר הזה ויישלח שוב אוטומטית. לא לסגור את הדף.', 'err');
         unsaved = true;
         clearTimeout(retryTimer);
-        if (!e.login) retryTimer = setTimeout(() => { pushing = pushing.then(push); }, 8000);
-        return;
+        if (!e.login) retryTimer = setTimeout(() => { pushing = pushing.then(() => push()); }, 8000);
+        return true;
       }
       ls.del(PEND);
       unsaved = false;
       U.toast('השמירה בשרת נכשלה: ' + e.message, 'err');
       resync = true;
     }
-    if (!resync) return;
+    if (!resync) return true;
     // Changes made while this save was on its way are sent before reloading, so nothing is lost.
-    if (Object.keys(changes(now, snap(S))).length) await push();
+    if (Object.keys(changes(now, snap(S))).length) await push(true);
     await refresh();
     if (window.App) App.refresh();
+    return true;
   }
-  async function refresh() {
-    const st = await api('GET', '/api/state' + (rev != null && synced ? '?rev=' + encodeURIComponent(rev) : ''));
+  async function refresh() { return take(await api('GET', '/api/state' + (rev != null && synced ? '?rev=' + encodeURIComponent(rev) : ''))); }
+  function take(st) {
     if (st.channel) channel = st.channel;
     demo = !!st.demo;
     if (st.unchanged) return false; // nothing new on the server
@@ -327,11 +335,15 @@ const Store = (() => {
   // Pull fresh data from the server (e.g. a booking that came from Booking.com).
   async function pull() {
     if (!remote) return false;
-    clearTimeout(pushTimer); pushing = pushing.then(push); await pushing;
-    if (unsaved) return false; // never replace what is on screen while something here is still unsaved
-    const before = JSON.stringify(snap(S));
-    if (!(await refresh())) return false;
-    return JSON.stringify(snap(S)) !== before;
+    if (dirty || unsaved) { await flush(); if (unsaved) return false; } // never replace what is on screen while something here is still unsaved
+    // Usually the server answers "nothing new" in one line, and the phone does no heavy work at all.
+    const st = await api('GET', '/api/state' + (rev != null && synced ? '?rev=' + encodeURIComponent(rev) : ''));
+    if (st.unchanged) return take(st);
+    // Something new on the server. First send anything changed here (even a change made without a save),
+    // so the server's copy does not overwrite it; if something was sent, read the server again.
+    const sent = await flush(true);
+    if (unsaved) return false;
+    return sent ? refresh() : take(st);
   }
 
   /* ---------- prices, rules, occupancy, money: see core.js ---------- */
