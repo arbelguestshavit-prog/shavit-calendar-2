@@ -12,7 +12,9 @@
      /api/pay/callback/...           payment provider (secret)
      /api/channel/beds24/webhook     Beds24 ping (content is never trusted)
      /api/reminders/run              hourly timer (secret header x-shavit-secret)
-     /api/health                     shows only "is the server up" when not logged in */
+     /api/health                     shows only "is the server up" when not logged in
+     /api/agent/...  /api/mcp        bots and agents: each call needs its own agent key,
+                                     checked in server/agents.js (no key = refused) */
 
 export const COOKIE = 'shavit_session';
 const DAYS = 30;
@@ -148,6 +150,8 @@ export async function gate(request, env) {
   }
 
   if (isPublic(path, method)) return null;
+  // Bots and agents do not log in with the cookie: server/agents.js checks their own key on every call.
+  if (/^\/api\/(agent|mcp)(\/|$)/.test(path)) return null;
   // The hourly reminders timer proves itself with its own secret.
   if (path === '/api/reminders/run' && env.CRON_SECRET && request.headers.get('x-shavit-secret') === env.CRON_SECRET) return null;
 

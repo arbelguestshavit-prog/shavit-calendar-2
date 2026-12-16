@@ -7,6 +7,7 @@ import '../public/js/providers.js';
 import { loadState, isEmpty, importStatements, W } from './db.js';
 import { payPage, simplePage } from './pay-page.js';
 import { beds24Live, Beds24Error } from './beds24-live.js';
+import { agentRest, agentMcp, listKeys, createKey, revokeKey, readLog, SCOPES, AgentError } from './agents.js';
 
 const Core = globalThis.ShavitCore;
 const D = Core.dates;
@@ -295,6 +296,18 @@ export async function handle(request, env, ctx) {
     const isMock = (env.INTEGRATIONS || 'mock') === 'mock';
     let m;
 
+    // Bots and agents: their own doors, each call checked with the agent's own key (server/agents.js).
+    if (path === '/api/agent' || path.startsWith('/api/agent/') || path === '/api/mcp' || path.startsWith('/api/mcp/')) {
+      const deps = { db, env, origin, newId, nowIso, nowText, save: ch => sync(db, env, ch, origin) };
+      return path.startsWith('/api/mcp') ? agentMcp(request, deps) : agentRest(request, deps);
+    }
+    // The manager's screen "סוכנים ובוטים": make, list and revoke agent keys, read the action log.
+    // Behind the site login, never reachable with an agent key.
+    if (path === '/api/agent-keys' && method === 'GET') return json({ keys: await listKeys(db), log: await readLog(db, url.searchParams.get('limit')), scopes: SCOPES });
+    if (path.startsWith('/api/agent-keys') && method === 'POST' && request.headers.get('sec-fetch-site') === 'cross-site') throw new HttpError(403, 'רק מתוך האתר');
+    if (path === '/api/agent-keys' && method === 'POST') return json(await createKey(db, await body(request)));
+    if ((m = path.match(/^\/api\/agent-keys\/([\w-]+)\/revoke$/)) && method === 'POST') return json(await revokeKey(db, m[1]));
+
     if (path === '/api/health') return json({ app: 'shavit-calendar', stage: 6, integrations: env.INTEGRATIONS || 'mock', beds24: env.BEDS24_MODE || 'mock', beds24Secret: !!env.BEDS24_INVITE_CODE, empty: await isEmpty(db), time: nowIso() });
     if (path === '/api/state' && method === 'GET') {
       const st = await loadState(db);
@@ -470,6 +483,7 @@ export async function handle(request, env, ctx) {
 
     throw new HttpError(404, 'לא נמצא');
   } catch (e) {
+    if (e instanceof AgentError) return json({ error: e.message }, e.status);
     if (e instanceof Beds24Error) return json({ error: e.message }, e.status);
     if (e instanceof HttpError) return json(Object.assign({ error: e.message }, e.data || {}), e.status);
     console.error(e);
