@@ -51,7 +51,19 @@
   const RULE_CODES = ['closed', 'minNights', 'maxNights', 'cta', 'ctd'];
   // Booking statuses. Only "cancelled" frees the unit.
   const STATUSES = { pending: 'חדשה, ממתינה', confirmed: 'מאושרת', checkedin: 'נכנסו', checkedout: 'יצאו', cancelled: 'בוטלה' };
-  // Where the guest came from (marketing origin), separate from the sales channel ("source") that sets the price list.
+  // Sales channel ("ערוץ מכירה") of a booking: for statistics and to know where the money comes from.
+  // Only "booking" uses the Booking.com price list; every other channel uses the direct prices.
+  // shavit-bot may send any of these codes in "source"; an unknown code is saved as "phone".
+  const SOURCES = {
+    booking: { label: 'בוקינג', icon: 'B' },
+    bot: { label: 'בוט וואטסאפ', icon: 'W' },
+    phone: { label: 'טלפון או ידני', icon: 'ט' },
+    returning: { label: 'אורח חוזר', icon: 'ח' },
+    friend: { label: 'המלצה מחבר', icon: 'מ' },
+    facebook: { label: 'פייסבוק', icon: 'f' },
+  };
+  const sourceOf = b => (b && SOURCES[b.source] ? b.source : 'phone');
+  // Where the guest came from (marketing origin), a free extra detail next to the sales channel.
   const ORIGINS = ['בוקינג', 'אתר הבית', 'וואטסאפ', 'טלפון', 'אורח חוזר', 'המלצה', 'פייסבוק', 'אינסטגרם', 'גוגל', 'Airbnb', 'Agoda', 'Expedia', 'צימר360', 'זימרים', 'וואלה צימרים', 'שוברים / חברה', 'סוכן', 'אחר'];
   const VAT_PCT = 18;
 
@@ -405,5 +417,5 @@
     return { action, booking: b, overbooked };
   }
 
-  root.ShavitCore = { isChannel, RULE_CODES, STATUSES, ORIGINS, VAT_PCT, dates, UNITS, phoneKey, lineTotal, make, messages, dueReminders, beds24, linkGuest, channelImport, numberBookings };
+  root.ShavitCore = { SOURCES, sourceOf, isChannel, RULE_CODES, STATUSES, ORIGINS, VAT_PCT, dates, UNITS, phoneKey, lineTotal, make, messages, dueReminders, beds24, linkGuest, channelImport, numberBookings };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
