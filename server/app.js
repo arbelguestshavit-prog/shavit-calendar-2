@@ -50,6 +50,7 @@ function cleanBooking(b) {
   if (!D.isDate(b.from) || !D.isDate(b.to)) throw new HttpError(400, 'תאריך לא תקין');
   if (b.unit != null && !Core.UNITS.some(u => u.id === +b.unit)) throw new HttpError(400, `אין יחידה ${b.unit}`);
   b.unit = b.unit == null || b.unit === '' ? null : +b.unit;
+  b.source = Core.sourceOf(b);
   for (const k of ['addons', 'payments', 'invoices', 'log']) if (!Array.isArray(b[k])) b[k] = [];
   b.guest = Object.assign({ name: '', phone: '', email: '', idNo: '' }, b.guest || {});
   delete b.isNew;

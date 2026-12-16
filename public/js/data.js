@@ -13,11 +13,7 @@ const Store = (() => {
   const UNITS = Core.UNITS;
   const WHOLE = { id: 0, name: 'כל המתחם', type: 'נסגר כשיש הזמנה ביחידה' };
 
-  const SOURCES = {
-    booking: { label: 'בוקינג', icon: 'B' },
-    bot: { label: 'בוט וואטסאפ', icon: 'W' },
-    phone: { label: 'טלפון או ידני', icon: 'ט' },
-  };
+  const SOURCES = Core.SOURCES;
   // Default add-on catalog. mode "person": price per adult / child (x days);
   // mode "item": fixed price x quantity. Editable in the add-ons manager.
   const DEFAULT_ADDONS = [
@@ -145,6 +141,8 @@ const Store = (() => {
       if (b.kind === 'block') { b.origin = ''; continue; }
       k++;
       if (!b.origin) b.origin = b.source === 'phone' && k % 4 === 0 ? ['אורח חוזר', 'המלצה', 'אתר הבית', 'פייסבוק'][k % 16 / 4 | 0] : ORIGIN_OF[b.source];
+      // Sample: some direct bookings came through the newer sales channels.
+      if (b.source === 'phone' && !b.groupId) b.source = { 'אורח חוזר': 'returning', 'המלצה': 'friend', 'פייסבוק': 'facebook' }[b.origin] || 'phone';
       if (/^[A-Za-z]/.test(b.guest.name)) { b.lang = ['en', 'en', 'ru'][k % 3]; b.vatExempt = k % 2 === 0; }
       if (b.status === 'cancelled') continue;
       if (b.to <= t) b.status = 'checkedout';
@@ -303,6 +301,20 @@ const Store = (() => {
     return n ? `https://wa.me/${n}${text ? '?text=' + encodeURIComponent(text) : ''}` : '';
   }
   const confirmText = b => { const m = Core.messages(b, totals(b), payUrl(b), hasAddon(b, 'breakfast')).find(x => x.k === 'confirm'); return m ? m.text : ''; };
+  // Ready texts for the owner's own WhatsApp buttons on a booking (click to chat, sent by hand).
+  // invoice: the newest document issued for the booking; empty when none was issued yet.
+  function waTexts(b) {
+    const t = totals(b), full = ((b.guest && b.guest.name) || '').trim();
+    const name = /^(משפחת|משפחות|מר|גב׳|ד״ר)\s/.test(full) ? full : full.split(' ')[0] || '';
+    const hi = name ? `שלום ${name}, ` : 'שלום, ';
+    const inv = (b.invoices || []).filter(i => i && i.url).slice(-1)[0];
+    const amount = t.depositDue > 0 ? t.depositDue : t.balance;
+    return {
+      invoice: inv ? `${hi}החשבונית שלך מצימרים שביט מוכנה (מספר ${inv.docnum}).\nהנה החשבונית: ${inv.url}\nתודה!` : '',
+      pay: `${hi}הלינק שלך לתשלום באשראי מוכן.${amount > 0 ? `\nסכום לתשלום: ${Core.dates.money(amount)}.` : ''}\nלתשלום מאובטח: ${payUrl(b, 'deposit')}\nתודה, צימרים שביט`,
+      guarantee: `${hi}הלינק שלך לאשראי לביטחון מוכן.\nזה רק לביטחון, הכסף לא נלקח ולא יבוצע חיוב.\nלהזנת הכרטיס בצורה מאובטחת: ${payUrl(b, 'guarantee')}\nתודה, צימרים שביט`,
+    };
+  }
   // A screen may hold a booking object while fresh data replaces the whole state (server pull).
   // Before saving, put that object back in the state so its changes are not lost.
   function keep(b) { if (!b || !b.id) return b; const i = S.bookings.findIndex(x => x.id === b.id); if (i >= 0 && S.bookings[i] !== b) S.bookings[i] = b; return b; }
@@ -328,7 +340,7 @@ const Store = (() => {
   return {
     UNITS, WHOLE, SOURCES, addonLine, lineTotal, catalog, hasAddon, guest, findGuest, guestBookings, linkGuest, phoneKey, get state() { return S; }, save, saveLocal, reset,
     price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats, checkStay, quote, channelDay,
-    freeze, nights, totals, plan, upsert, get, waLink, confirmText, keep, remove, blank, active, covers, payUrl, group, cards, EXTRA, STATUSES: Core.STATUSES, ORIGINS: Core.ORIGINS,
+    freeze, nights, totals, plan, upsert, get, waLink, confirmText, waTexts, keep, remove, blank, active, covers, payUrl, group, cards, EXTRA, STATUSES: Core.STATUSES, ORIGINS: Core.ORIGINS,
     connect, pull, api, get remote() { return remote; },
   };
 })();
