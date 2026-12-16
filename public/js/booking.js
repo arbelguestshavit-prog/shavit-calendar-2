@@ -97,7 +97,7 @@ const Booking = (() => {
     const origins = [...new Set([...Store.ORIGINS, b.origin].filter(Boolean))];
     root.innerHTML = `
       <div class="ph"><a href="#board" class="back">→ ללוח התפוסה</a><h1>${title}</h1>
-        <p>${b.extRef ? `מספר בבוקינג ${U.esc(b.extRef)} · ` : ''}${b.isNew ? 'כל השדות ניתנים לעריכה. נתונים לדוגמה.' : `<span class="stp st-${b.status}">${U.esc(STATUS[b.status] || b.status)}</span> · מספר הזמנה <b>${U.esc(b.num || b.id)}</b>`}</p></div>
+        <p>${b.extRef ? `מספר בבוקינג ${U.esc(b.extRef)} · ` : ''}${b.isNew ? `כל השדות ניתנים לעריכה.${Mock.off ? '' : ' נתונים לדוגמה.'}` : `<span class="stp st-${b.status}">${U.esc(STATUS[b.status] || b.status)}</span> · מספר הזמנה <b>${U.esc(b.num || b.id)}</b>`}</p></div>
       ${b.isNew || isBlock ? '' : `<div class="bktools" role="toolbar" aria-label="פעולות על ההזמנה">
         <button data-t="print">צפייה והדפסה</button>
         <button data-t="send-whatsapp">שליחה לאישור וחתימה בוואטסאפ</button>
@@ -393,7 +393,7 @@ const Booking = (() => {
     if (!w) return U.toast('הדפדפן חסם חלון חדש', 'err');
     w.document.write(`<!DOCTYPE html><html lang="${b.lang || 'he'}" dir="${(b.lang || 'he') === 'he' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>הזמנה ${U.esc(b.guest.name)}</title>
       <style>body{font-family:Heebo,Arial,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#1b2a4a}h1{font-size:22px}table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid #ddd}td:last-child{text-align:end}pre{white-space:pre-wrap;font-family:inherit}.muted{color:#667}</style></head><body>
-      <h1>צימרים שביט · אישור הזמנה${b.num ? ' ' + b.num : ''}</h1><p class="muted">מסמך לדוגמה, נתונים מזויפים</p>
+      <h1>צימרים שביט · אישור הזמנה${b.num ? ' ' + b.num : ''}</h1>${Mock.off ? '' : '<p class="muted">מסמך לדוגמה, נתונים מזויפים</p>'}
       <p><b>${U.esc(b.guest.name)}</b> · ${U.esc(b.guest.phone)}<br>${b.unit ? 'יחידה ' + b.unit + ' · ' : ''}${U.dmy(b.from)} ${U.esc(b.checkinTime || '')} עד ${U.dmy(b.to)} ${U.esc(b.checkoutTime || '')}<br>${+b.adults || 0} מבוגרים${+b.children ? `, ${+b.children} ילדים` : ''}${+b.infants ? `, ${+b.infants} תינוקות` : ''}</p>
       <table>${b.kind === 'stay' ? `<tr><td>לינה</td><td>${U.money(t.lodging)}</td></tr>` : ''}${b.addons.map(x => `<tr><td>${U.esc(x.name)}</td><td>${U.money(t.addons[x.lid])}</td></tr>`).join('')}${t.discount ? `<tr><td>הנחה</td><td>−${U.money(t.discount)}</td></tr>` : ''}<tr><td>לפני מע״מ</td><td>${U.money(t.beforeVat)}</td></tr><tr><td>${t.vatExempt ? 'פטור ממע״מ' : 'מע״מ ' + t.vatPct + '%'}</td><td>${U.money(t.vat)}</td></tr><tr><td><b>סה״כ</b></td><td><b>${U.money(t.total)}</b></td></tr><tr><td>שולם</td><td>${U.money(t.paid)}</td></tr><tr><td><b>יתרה</b></td><td><b>${U.money(t.balance)}</b></td></tr></table>
       ${b.custNotes ? `<h2>הערות</h2><p>${U.esc(b.custNotes)}</p>` : ''}<h2>תקנון</h2><pre>${U.esc(termsText())}</pre>
@@ -623,7 +623,10 @@ const Booking = (() => {
     }
     if (b.kind !== 'block' && !b.guest.name.trim()) { U.toast('צריך שם אורח', 'err'); root.querySelector('[data-k="guest.name"]').focus(); return; }
     // Day restrictions (closed, no check-in/out, min/max nights): the manager may override, after confirming.
-    const ruleOf = (x, tag) => Store.checkStay(x).filter(([lv, code]) => lv === 'warn' && ShavitCore.RULE_CODES.includes(code)).map(w => [w[0], w[1], tag + w[2]]);
+    // A saved booking whose unit and dates were not touched is not asked about again (e.g. when only a note or a payment changed).
+    const was = [orig, ...(() => { try { return JSON.parse(origG || '[]'); } catch (e) { return []; } })()];
+    const untouched = x => { const o = !x.isNew && was.find(w => w && w.id === x.id); return !!o && o.status !== 'cancelled' && o.unit === x.unit && o.from === x.from && o.to === x.to; };
+    const ruleOf = (x, tag) => untouched(x) ? [] : Store.checkStay(x).filter(([lv, code]) => lv === 'warn' && ShavitCore.RULE_CODES.includes(code)).map(w => [w[0], w[1], tag + w[2]]);
     const broken = b.status !== 'cancelled' && b.kind === 'stay' ? ruleOf(b, G.length ? 'יחידה 1: ' : '').concat(...G.filter(d => Store.active(d)).map((d, i) => ruleOf(d, `יחידה ${i + 2}: `))) : [];
     if (broken.length && !b._ruleOk) {
       App.dialog('ההזמנה עוברת על הגבלות של היום', `<ul>${broken.map(x => `<li class="msg warn">${U.esc(x[2])}</li>`).join('')}</ul><p>בבוט ובבוקינג אי אפשר להזמין כך. לשמור בכל זאת?</p>`,

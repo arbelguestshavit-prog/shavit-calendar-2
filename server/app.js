@@ -95,7 +95,7 @@ async function pushChannel(st, keys, svc) {
    and sent again with the next save, with a booking that comes in, or when a screen asks
    for fresh data (at most once a minute). Nothing is ever dropped silently. */
 const OUTBOX = 'beds24Outbox', RETRY_MS = 60000, PULL_MS = 10 * 60000;
-const emptyBox = () => ({ keys: [], bookings: [], error: '', failedAt: '', tries: 0, lastOk: '', pullAt: '', lastPull: '', pullError: '', rolled: '' });
+const emptyBox = () => ({ keys: [], bookings: [], error: '', failedAt: '', tries: 0, lastOk: '', pullAt: '', lastPull: '', pullError: '', rolled: '', pullSeen: {}, timerAt: '' });
 async function readOutbox(db) {
   const r = await db.prepare('SELECT value FROM settings WHERE key = ?').bind(OUTBOX).first();
   try { return Object.assign(emptyBox(), r ? JSON.parse(r.value) : {}); } catch (e) { return emptyBox(); }
@@ -128,14 +128,17 @@ async function sendToChannel(db, st, svc, keys = [], bookingIds = [], { force = 
 // What the screens show about the channel connection.
 async function channelInfo(db, env) {
   const mode = env.BEDS24_MODE || 'mock', box = await readOutbox(db);
-  return { mode, pending: box.keys.length + box.bookings.length, error: box.error, failedAt: box.failedAt, lastOk: box.lastOk, lastPull: box.lastPull, pullError: box.pullError };
+  return { mode, pending: box.keys.length + box.bookings.length, error: box.error, failedAt: box.failedAt, lastOk: box.lastOk, lastPull: box.lastPull, pullError: box.pullError, timer: ago(box.timerAt) < 20 * 60000 };
 }
 // Background upkeep, started when a screen asks for fresh data: send what is waiting, pull
 // bookings whose notification was missed (every 10 minutes), and once a day send the days
 // at the far end of the year so the calendar at Beds24 never runs out.
-async function upkeep(db, env, origin) {
+export async function upkeep(db, env, origin, { timer = false } = {}) {
+  db = withRev(db);
   const real = (env.BEDS24_MODE || 'mock') !== 'mock';
   let box = await readOutbox(db);
+  // The timer Worker leaves a mark, so the screens can say that upkeep runs even when they are closed.
+  if (timer && ago(box.timerAt) >= 10 * 60000) await writeOutbox(db, Object.assign(box, { timerAt: nowIso() }));
   if ((box.keys.length || box.bookings.length) && ago(box.failedAt) >= RETRY_MS) {
     const st = await loadState(db, { logLimit: 0 });
     await sendToChannel(db, st, services(env, db, origin, st), [], [], { force: true });
@@ -156,21 +159,34 @@ async function upkeep(db, env, origin) {
 }
 // Bookings changed at Beds24 since yesterday (a safety net for a missed notification).
 // A booking we already have unchanged is skipped without writing anything.
+// A short fingerprint of what Beds24 sent, to notice "exactly the same as last time" cheaply.
+const fingerprint = x => { const t = JSON.stringify(x); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return `${t.length}.${h}`; };
 async function pullMissed(db, env, origin, { record = false } = {}) {
   const started = nowIso();
-  await writeOutbox(db, Object.assign(await readOutbox(db), { pullAt: started })); // marks the pull as running, so screens do not start it twice
+  const box0 = await readOutbox(db), seen = box0.pullSeen || {};
+  await writeOutbox(db, Object.assign(box0, { pullAt: started })); // marks the pull as running, so screens do not start it twice
   try {
-    const st = await loadState(db, { logLimit: 0 });
-    const r = await services(env, db, origin, st).beds24.getBookings(D.add(D.todayIL(), -1));
-    const results = [];
+    // Asking Beds24 needs only the settings line. The whole calendar (about 17,500 rows) is read
+    // only when Beds24 sent a booking that differs from what it sent at the last pull.
+    const set = await db.prepare("SELECT value FROM settings WHERE key = 'settings'").first();
+    let settings = {}; try { settings = (set && JSON.parse(set.value)) || {}; } catch (e) { /* defaults */ }
+    const r = await services(env, db, origin, { settings }).beds24.getBookings(D.add(D.todayIL(), -1));
+    const results = [], now = {};
+    let st = null;
     for (const x of (r && r.data) || []) {
       if (x.propertyId != null && +x.propertyId !== +Core.beds24.propertyId) continue;
-      results.push(await channelIn(db, env, origin, x, 'pull'));
+      const fp = fingerprint(x);
+      if (!record && x.id != null && seen[x.id] === fp) { now[x.id] = fp; results.push({ ok: true, action: 'unchanged', same: true }); continue; }
+      st = st || await loadState(db, { logLimit: 0 });
+      const res = await channelIn(db, env, origin, x, 'pull', st);
+      if (res.action !== 'unchanged') st = null; // the calendar changed: read it again for the next one
+      if (x.id != null) now[x.id] = fp;
+      results.push(res);
     }
     const changed = results.filter(x => x.action !== 'unchanged' && x.action !== 'ignored').length;
     // The automatic pull writes an event only when it found something, so the list stays readable.
     if (record || changed) await db.prepare('INSERT INTO channel_events (received_at, source, payload, result) VALUES (?, ?, ?, ?)').bind(nowIso(), 'pull', '{}', JSON.stringify({ count: results.length, changed })).run();
-    await writeOutbox(db, Object.assign(await readOutbox(db), { pullAt: started, lastPull: started, pullError: '' }));
+    await writeOutbox(db, Object.assign(await readOutbox(db), { pullAt: started, lastPull: started, pullError: '', pullSeen: now }));
     return { ok: true, count: results.length, changed, results };
   } catch (e) {
     await writeOutbox(db, Object.assign(await readOutbox(db), { pullAt: started, pullError: String((e && e.message) || e).slice(0, 300) }));
@@ -328,16 +344,16 @@ async function channelPing(db, env, origin, payload) {
   const r = await services(env, db, origin, st).beds24.getBooking(id);
   if (r) {
     if (+r.propertyId !== +Core.beds24.propertyId) return { ok: true, action: 'ignored', reason: 'נכס אחר' };
-    return channelIn(db, env, origin, r, 'webhook');
+    return channelIn(db, env, origin, r, 'webhook', st);
   }
   // Beds24 no longer has it (deleted): cancel our copy, if we have one.
   const ours = st.bookings.find(b => b.beds24Id === String(id));
   if (!ours || ours.status === 'cancelled') return { ok: true, action: 'ignored', reason: 'לא נמצאה' };
-  return channelIn(db, env, origin, { id, status: 'cancelled', roomId: Core.beds24.roomId(ours.unit, st.settings), arrival: ours.from, departure: ours.to, firstName: ours.guest && ours.guest.name }, 'webhook');
+  return channelIn(db, env, origin, { id, status: 'cancelled', roomId: Core.beds24.roomId(ours.unit, st.settings), arrival: ours.from, departure: ours.to, firstName: ours.guest && ours.guest.name }, 'webhook', st);
 }
 
-async function channelIn(db, env, origin, payload, source) {
-  const st = await loadState(db, { logLimit: 0 });
+async function channelIn(db, env, origin, payload, source, loaded) {
+  const st = loaded || await loadState(db, { logLimit: 0 });
   const before = clone(st.bookings);
   const m = Core.beds24.toBooking(payload, st.settings);
   if (!D.isDate(m.from) || !D.isDate(m.to) || !(m.to > m.from)) throw new HttpError(400, 'תאריכים לא תקינים בהזמנה מהערוץ');
@@ -386,6 +402,20 @@ async function runReminders(db, env, origin, send, at = {}) {
   return { today, hour, sent: due.length };
 }
 
+/* The Beds24 notification address is open (Beds24 cannot send a secret), and every call costs one
+   Beds24 request and a read of the calendar. So at most HOOK_MAX calls a minute are served; the
+   rest get 429 and are picked up by the 10-minute pull. Counted in one settings line. */
+const HOOK_MAX = 20;
+async function hookAllowed(db) {
+  const minute = Math.floor(Date.now() / 60000);
+  let c = null;
+  try { const r = await db.prepare("SELECT value FROM settings WHERE key = 'hookRate'").first(); c = r && JSON.parse(r.value); } catch (e) { c = null; }
+  if (!c || c.m !== minute) c = { m: minute, n: 0 };
+  c.n++;
+  if (c.n > HOOK_MAX + 1) return false; // already over: no more writes either
+  await db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind('hookRate', JSON.stringify(c)).run();
+  return c.n <= HOOK_MAX;
+}
 function secretOk(req, url, expected) {
   if (!expected) return false;
   return url.searchParams.get('s') === expected || req.headers.get('x-shavit-secret') === expected;
@@ -533,7 +563,10 @@ export async function handle(request, env, ctx) {
     if (path === '/api/channel/beds24/webhook' && method === 'POST') {
       // Real connection: the webhook is only a "something changed" ping. We never trust its
       // content: the booking is fetched again from Beds24 with our own key, so no secret is needed.
-      if ((env.BEDS24_MODE || 'mock') !== 'mock') return json(await channelPing(db, env, origin, await body(request)));
+      if ((env.BEDS24_MODE || 'mock') !== 'mock') {
+        if (!await hookAllowed(db)) return json({ error: 'יותר מדי פניות בדקה. ההזמנה תיכנס בבדיקה הבאה מול Beds24.' }, 429);
+        return json(await channelPing(db, env, origin, await body(request)));
+      }
       if (!secretOk(request, url, env.BEDS24_WEBHOOK_SECRET)) throw new HttpError(403, 'סוד לא נכון');
       return json(await channelIn(db, env, origin, await body(request), 'webhook'));
     }

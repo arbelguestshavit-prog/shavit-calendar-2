@@ -40,10 +40,13 @@ export function beds24Live({ env, db, mock, log, now = nowIso, fetchImpl = (...a
 
   async function token() {
     const code = env.BEDS24_INVITE_CODE;
-    if (!code) throw new Beds24Error(503, 'חסר הסוד BEDS24_INVITE_CODE בהגדרות Cloudflare.');
+    // The timer Worker has no secrets of its own: with env.BEDS24_STORED_KEY it uses the connection
+    // key that the site already keeps in the database, and never trades an invite code itself.
+    if (!code && !env.BEDS24_STORED_KEY) throw new Beds24Error(503, 'חסר הסוד BEDS24_INVITE_CODE בהגדרות Cloudflare.');
     await ensure();
-    const codeHash = await sha256(code);
     let a = await db.prepare('SELECT * FROM beds24_auth WHERE id = 1').first();
+    if (!code && !(a && a.refresh_token)) throw new Beds24Error(503, 'עוד אין מפתח חיבור שמור ל-Beds24. הוא נוצר בפעם הראשונה שהאתר מתחבר.');
+    const codeHash = code ? await sha256(code) : a.code_hash;
     if (a && a.code_hash === codeHash && a.token && a.token_expires > nowIso()) return a.token;
     if (a && a.code_hash === codeHash && a.refresh_token) {
       const r = await raw('GET', '/authentication/token', { refreshToken: a.refresh_token });
