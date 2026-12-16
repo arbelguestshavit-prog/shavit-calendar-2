@@ -131,7 +131,7 @@ const App = (() => {
     const bad = C.pending || C.pullError;
     chip.className = 'mode chan ' + (bad ? 'bad' : 'on');
     chip.textContent = C.pending ? `Beds24: ${C.pending} עדכונים מחכים לשליחה` : C.pullError ? 'Beds24: בדיקת ההזמנות נכשלה' : C.mode === 'live' ? 'Beds24 מחובר ומעודכן' : 'Beds24 מחובר (קריאה בלבד)';
-    text.textContent = `ההזמנות, האורחים והמחירים לדוגמה. Beds24 מחובר באמת${C.mode === 'live' ? ': מחירים, סגירות והזמנות נשלחים אליו' : ' בקריאה בלבד'}. סליקה, חשבוניות ווואטסאפ עדיין מדומים.`;
+    text.textContent = `Beds24 מחובר באמת${C.mode === 'live' ? ': מחירים, סגירות והזמנות נשלחים אליו' : ' בקריאה בלבד'}. סליקה וחשבוניות עדיין מדומות.`;
     if (tab && tab.firstChild && tab.firstChild.nodeType === 3) tab.firstChild.textContent = 'חיבורים ';
   }
 
