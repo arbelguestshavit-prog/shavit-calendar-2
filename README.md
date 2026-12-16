@@ -68,6 +68,7 @@
 - `/api/backup/restore` (POST, דורש כניסה, `confirm: "שחזור"`): מחזיר גיבוי למסד הנתונים, הכול או כלום.
 - גיבוי לילי: `tools/drive-backup.gs` רץ בחשבון Google של המנהל (Apps Script), כל לילה ב-02:00, שומר בתיקייה "גיבוי יומן שביט" ומשאיר רק את 30 האחרונים. אין מפתחות Google בשרת.
 - כדי להפעיל: ההוראות שבראש `tools/drive-backup.gs`. הסקריפט יוצר קוד סודי (makeToken), והקוד נשמר ב-Cloudflare כ-Secret בשם `BACKUP_TOKEN`. בלי `BACKUP_TOKEN` הגיבוי הלילי כבוי.
+- מצב: `BACKUP_TOKEN` נשמר ב-Production ב-16/12/2026, והגיבוי הלילי ל-Drive פועל מאז.
 - הקוד: `server/backup.js`, בדיקות `tests/backup.test.mjs`.
 
 ## איך מריצים על המחשב
