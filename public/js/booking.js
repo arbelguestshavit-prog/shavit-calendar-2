@@ -101,7 +101,7 @@ const Booking = (() => {
             <div class="fgrid">
               <label>סוג<select data-k="kind" data-re="1">${opt(KIND, b.kind)}</select></label>
               ${isBlock ? '' : `<label>סטטוס<select data-k="status" data-re="1">${opt(STATUS, b.status)}</select></label>
-              <label>ערוץ מכירה (קובע מחירון)<select data-k="source" data-re="1">${opt(SRC, b.source)}</select></label>`}
+              <label>ערוץ מכירה<select data-k="source" data-re="1">${opt(SRC, b.source)}</select></label>`}
               ${b.kind === 'meal' ? '' : `<label>יחידה<select data-k="unit" data-num="1" data-re="1">${unitOpts}</select></label>`}
               <label>${b.kind === 'meal' ? 'תאריך' : 'כניסה'}<input type="date" data-k="from" data-re="1" value="${b.from}"></label>
               ${b.kind === 'meal' ? '' : `${isBlock ? '' : `<label>שעת כניסה<input type="time" data-k="checkinTime" value="${U.esc(b.checkinTime || '15:00')}"></label>`}
@@ -241,7 +241,7 @@ const Booking = (() => {
 
   function priceRows(b, t) {
     return `<dl class="sum">
-        ${b.kind === 'stay' ? `<dt>${Store.nights(b).length} לילות · מחירון ${Store.plan(b) === 'booking' ? 'בוקינג' : 'ישיר'}</dt><dd>${U.money(t.lodging)}</dd>${t.los ? `<dt class="muted">כולל הנחת ${t.los.pct}% לשהות של ${t.los.nights}+ לילות</dt><dd class="muted">−${U.money(t.los.amount)}</dd>` : ''}${t.repriced ? '<dt class="muted" style="grid-column:1/-1">התאריכים או היחידה השתנו: לילות חדשים מחושבים לפי המחירון של היום. שאר הלילות נשארים במחיר שבו ההזמנה נסגרה.</dt>' : ''}` : ''}
+        ${b.kind === 'stay' ? `<dt>${Store.nights(b).length} לילות</dt><dd>${U.money(t.lodging)}</dd>${t.los ? `<dt class="muted">כולל הנחת ${t.los.pct}% לשהות של ${t.los.nights}+ לילות</dt><dd class="muted">−${U.money(t.los.amount)}</dd>` : ''}${t.repriced ? '<dt class="muted" style="grid-column:1/-1">התאריכים או היחידה השתנו: לילות חדשים מחושבים לפי המחירון של היום. שאר הלילות נשארים במחיר שבו ההזמנה נסגרה.</dt>' : ''}` : ''}
         ${b.addons.map(x => `<dt>${U.esc(x.name)}</dt><dd>${U.money(t.addons[x.lid])}</dd>`).join('')}
         ${t.discount ? `<dt>הנחה${b.discountType === 'pct' ? ` ${+b.discount}%` : ''}</dt><dd>−${U.money(t.discount)}</dd>` : ''}
         <dt class="muted">לפני מע״מ</dt><dd class="muted">${U.money(t.beforeVat)}</dd>

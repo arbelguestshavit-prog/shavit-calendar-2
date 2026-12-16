@@ -73,7 +73,7 @@ const Guests = (() => {
           <section class="card"><h2>הזמנות</h2>
             <table class="gtab stack"><thead><tr><th>תאריכים</th><th>יחידה</th><th>מקור</th><th>סטטוס</th><th>סכום</th><th>הערות</th></tr></thead><tbody>
             ${s.bs.map(b => `<tr class="${b.status === 'cancelled' ? 'cxl' : ''}"><td><a href="#booking-${b.id}">${U.dm(b.from)}–${U.dmy(b.to)}</a>${b.from >= t ? ' <small>(עתידית)</small>' : ''}</td>
-              <td>${b.kind === 'meal' ? 'ארוחות' : b.unit ? 'יחידה ' + b.unit : 'חניה'}</td><td>${SRC[b.source].label}</td>
+              <td>${b.kind === 'meal' ? 'ארוחות' : b.unit ? 'יחידה ' + b.unit : 'חניה'}</td><td>${SRC[ShavitCore.sourceOf(b)].label}</td>
               <td>${b.status === 'cancelled' ? 'בוטלה' : b.status === 'pending' ? 'ממתינה' : 'מאושרת'}</td><td>${U.money(Store.totals(b).total)}</td><td>${U.esc(b.notes)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">אין הזמנות</td></tr>'}
             </tbody></table>
           </section>

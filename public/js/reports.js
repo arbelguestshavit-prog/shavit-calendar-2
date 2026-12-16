@@ -23,10 +23,10 @@ const Reports = (() => {
       if (b.status === 'cancelled') { if (b.from >= first && b.from <= last) cancelled++; continue; }
       const t = Store.totals(b);
       // What the guest really pays: after the booking discount, and without VAT for a VAT-exempt tourist.
-      const f = t.sub > 0 ? t.total / t.sub : 1, addonRev = t.addonSum * f;
+      const f = t.sub > 0 ? t.total / t.sub : 1, addonRev = t.addonSum * f, src = srcs[ShavitCore.sourceOf(b)];
       if (b.from >= first && b.from <= last) {
-        bookings++; addons += addonRev; srcs[b.source].addons += addonRev;
-        if (b.kind === 'stay') { srcs[b.source].bookings++; guests += (+b.adults || 0) + (+b.children || 0); }
+        bookings++; addons += addonRev; src.addons += addonRev;
+        if (b.kind === 'stay') { src.bookings++; guests += (+b.adults || 0) + (+b.children || 0); }
       }
       if (b.kind !== 'stay' || !b.unit) continue;
       const len = U.diff(b.from, b.to), per = len ? t.lodging * f / len : 0;
@@ -35,7 +35,7 @@ const Reports = (() => {
         if (d < first || d > last) continue;
         nights++; lodging += per;
         units[b.unit].nights++; units[b.unit].rev += per;
-        srcs[b.source].nights++; srcs[b.source].rev += per;
+        src.nights++; src.rev += per;
       }
     }
     const cap = Store.UNITS.length * n;
@@ -85,8 +85,8 @@ const Reports = (() => {
           </tbody><tfoot><tr><td>סה״כ</td><td>${r.nights}</td><td>${r.occ}%</td><td>${U.money(r.lodging)}</td><td>${U.money(r.adr)}</td></tr></tfoot></table>
         </section>
 
-        <section class="card"><h2>לפי מקור · ${mLabel(month)}</h2>
-          <table class="rtab stack"><thead><tr><th>מקור</th><th>הזמנות</th><th>לילות</th><th>הכנסה</th><th>חלק</th><th>ממוצע ללילה</th></tr></thead><tbody>
+        <section class="card"><h2>לפי ערוץ מכירה · ${mLabel(month)}</h2>
+          <table class="rtab stack"><thead><tr><th>ערוץ</th><th>הזמנות</th><th>לילות</th><th>הכנסה</th><th>חלק</th><th>ממוצע ללילה</th></tr></thead><tbody>
           ${Object.entries(r.srcs).map(([k, x]) => { const rev = x.rev + x.addons; return `<tr><td><i class="src s-${k}">${SRC[k].icon}</i> ${SRC[k].label}</td><td>${x.bookings}</td><td>${x.nights}</td>
             <td>${U.money(rev)}${k === 'booking' && rev ? `<small class="net">אחרי עמלה משוערת ${COMMISSION * 100}%: ${U.money(rev * (1 - COMMISSION))}</small>` : ''}</td>
             <td><div class="occ">${bar(rev, r.total, 's-' + k)}<span>${pct(rev, r.total)}%</span></div></td><td>${x.nights ? U.money(x.rev / x.nights) : '—'}</td></tr>`; }).join('')}
@@ -107,7 +107,7 @@ const Reports = (() => {
       .filter(b => lf === 'block' ? b.kind === 'block' : b.kind !== 'block' && (lf === 'all' || (lf === 'cancelled') === (b.status === 'cancelled')))
       .sort((a, b) => a.from.localeCompare(b.from) || (+a.unit || 99) - (+b.unit || 99))
       .map(b => { const t = Store.totals(b); return { b, cells: [b.num || '', Store.STATUSES[b.status] || b.status, b.guest.name || '', b.guest.phone || '', b.kind === 'meal' ? 'בלי לינה' : b.unit ? 'יחידה ' + b.unit : 'חניה', U.dmy(b.from), U.dmy(b.to),
-        b.kind === 'meal' ? 0 : U.diff(b.from, b.to), (+b.adults || 0) + (+b.children || 0) + (+b.infants || 0), b.kind === 'block' ? 'חסימה' : SRC[b.source].label, t.total, t.paid, t.balance] }; });
+        b.kind === 'meal' ? 0 : U.diff(b.from, b.to), (+b.adults || 0) + (+b.children || 0) + (+b.infants || 0), b.kind === 'block' ? 'חסימה' : SRC[ShavitCore.sourceOf(b)].label, t.total, t.paid, t.balance] }; });
   }
   function listHtml() {
     const rows = listRows(), sum = i => rows.reduce((s, r) => s + (+r.cells[i] || 0), 0);

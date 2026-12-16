@@ -8,6 +8,9 @@
   --bk:light-dark(#0b3a82,#5d8fe0);--bkbg:light-dark(#dce7f7,#1d2c45);
   --bot:light-dark(#1aa34a,#35b862);--botbg:light-dark(#dcf2e3,#183424);
   --ph:light-dark(#b07b1c,#d6a548);--phbg:light-dark(#f7ead2,#3a2f19);
+  --ret:light-dark(#0e8a8a,#3cc3c3);--retbg:light-dark(#d6f1f1,#163434);
+  --fr:light-dark(#c2417a,#e57aa8);--frbg:light-dark(#f9dfeb,#3b1d2b);
+  --fb:light-dark(#1877f2,#5a9cf5);--fbbg:light-dark(#dde9fc,#1a2a44);
   --meal:light-dark(#7b4fd6,#a988ef);--mealbg:light-dark(#efe8fd,#2a2240);
   --lw:112px}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -136,6 +139,9 @@ textarea{resize:vertical}
 .bar.s-booking{background:var(--bkbg);border-color:var(--bk)}
 .bar.s-bot{background:var(--botbg);border-color:var(--bot)}
 .bar.s-phone{background:var(--phbg);border-color:var(--ph)}
+.bar.s-returning{background:var(--retbg);border-color:var(--ret)}
+.bar.s-friend{background:var(--frbg);border-color:var(--fr)}
+.bar.s-facebook{background:var(--fbbg);border-color:var(--fb)}
 .bar.k-block{background:repeating-linear-gradient(135deg,var(--head) 0 6px,var(--line) 6px 8px);border-color:var(--mute);color:var(--mute)}
 .bar.pend{border-style:dashed}
 .bar.cs{border-start-start-radius:0;border-end-start-radius:0;margin-inline-start:0;border-inline-start-width:0}
@@ -144,7 +150,7 @@ textarea{resize:vertical}
 .bar.ghost{position:fixed;z-index:50;pointer-events:none;box-shadow:0 8px 24px #0004;margin:0;cursor:grabbing}
 .bar.chip{height:36px;margin:0}
 .src{display:inline-grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;color:#fff;font-size:12px;font-weight:800;font-style:normal}
-.src.s-booking{background:var(--bk)}.src.s-bot{background:var(--bot)}.src.s-phone{background:var(--ph)}
+.src.s-booking{background:var(--bk)}.src.s-bot{background:var(--bot)}.src.s-phone{background:var(--ph)}.src.s-returning{background:var(--ret)}.src.s-friend{background:var(--fr)}.src.s-facebook{background:var(--fb)}
 .board.wide .bar{font-size:12px;padding:0 3px;margin:0 2px}
 .board.wide .src{width:18px;height:18px;font-size:10px}
 .meals .lab{flex-direction:row;align-items:center;justify-content:space-between}
@@ -322,7 +328,7 @@ h1 .flag{font-size:14px}
 .hbar{height:10px;background:var(--head);border-radius:99px;overflow:hidden}
 .hbar i{display:block;height:100%;background:var(--ok);border-radius:99px}
 .hbar.thin{height:4px;margin-top:4px}.hbar.thin i{background:var(--pri)}
-.hbar.s-booking i{background:var(--bk)}.hbar.s-bot i{background:var(--bot)}.hbar.s-phone i{background:var(--ph)}
+.hbar.s-booking i{background:var(--bk)}.hbar.s-bot i{background:var(--bot)}.hbar.s-phone i{background:var(--ph)}.hbar.s-returning i{background:var(--ret)}.hbar.s-friend i{background:var(--fr)}.hbar.s-facebook i{background:var(--fb)}
 .net{display:block;font-size:12px}
 @media (max-width:600px){
   .kpis{grid-template-columns:1fr 1fr;gap:8px}.kpi.main{grid-column:1/-1}.kpi{padding:10px 12px}
