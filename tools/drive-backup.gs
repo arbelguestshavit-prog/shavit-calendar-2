@@ -2,18 +2,21 @@
  * Nightly backup of the Shavit bookings calendar to YOUR Google Drive.
  * Runs inside your own Google account (script.google.com), so no Google keys are kept anywhere else.
  *
- * One-time setup (about 3 minutes):
+ * One-time setup (about 5 minutes):
  *   1. script.google.com > New project > paste this whole file instead of what is there > Save.
- *   2. Project Settings (gear) > Script Properties > Add:
- *        BACKUP_URL    https://shavit-calendar.pages.dev/api/backup/download
- *        BACKUP_TOKEN  the same long secret you saved in Cloudflare as BACKUP_TOKEN
- *   3. Back in the editor choose the function "setup" and press Run. Google asks for permission
+ *   2. Choose the function "makeToken" and press Run. The log at the bottom shows a long code.
+ *      Copy it.
+ *   3. Cloudflare > shavit-calendar > Settings > Variables and Secrets > Add (Production):
+ *      type Secret, name BACKUP_TOKEN, value = the code you copied > Save. Tell Claude, who
+ *      publishes the site again so the new secret takes effect.
+ *   4. Back here choose the function "setup" and press Run. Google asks for permission
  *      (Drive + outside connection): allow. It makes the folder, a first backup and the nightly timer.
  *
  * Every night between 02:00 and 03:00 (Israel time) a file shavit-backup-YYYY-MM-DD.json is saved
  * in the folder "גיבוי יומן שביט". Only the newest 30 are kept, older ones go to the Drive trash.
  * If a backup fails, Google emails you (the timer's failure notice).
  */
+var BACKUP_URL = 'https://shavit-calendar.pages.dev/api/backup/download';
 var FOLDER_NAME = 'גיבוי יומן שביט';
 var KEEP = 30;
 
@@ -25,6 +28,14 @@ function setup() {
   nightlyBackup();
 }
 
+// Makes the secret code once and keeps it in this project's Script Properties.
+function makeToken() {
+  var p = PropertiesService.getScriptProperties();
+  var t = p.getProperty('BACKUP_TOKEN');
+  if (!t) { t = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''); p.setProperty('BACKUP_TOKEN', t); }
+  Logger.log('Copy this code to Cloudflare as the secret BACKUP_TOKEN:\n' + t);
+}
+
 function folder_() {
   var it = DriveApp.getFoldersByName(FOLDER_NAME);
   return it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);
@@ -32,8 +43,8 @@ function folder_() {
 
 function nightlyBackup() {
   var p = PropertiesService.getScriptProperties();
-  var url = p.getProperty('BACKUP_URL'), token = p.getProperty('BACKUP_TOKEN');
-  if (!url || !token) throw new Error('Missing BACKUP_URL or BACKUP_TOKEN in Script Properties');
+  var url = p.getProperty('BACKUP_URL') || BACKUP_URL, token = p.getProperty('BACKUP_TOKEN');
+  if (!url || !token) throw new Error('No BACKUP_TOKEN yet: run makeToken first');
   var res = UrlFetchApp.fetch(url, { headers: { 'x-shavit-backup': token }, muteHttpExceptions: true, followRedirects: false });
   if (res.getResponseCode() !== 200) throw new Error('Backup download failed: HTTP ' + res.getResponseCode());
   var text = res.getContentText('UTF-8');
