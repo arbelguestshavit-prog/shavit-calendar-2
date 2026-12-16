@@ -16,7 +16,7 @@ const Board = (() => {
       if (e <= s) return '';
       const cutS = b.from < first, cutE = U.diff(first, b.to) > n;
       const gst = b.guestId && Store.guest(b.guestId);
-      return `<div class="bar k-${b.kind} s-${b.source}${gst && gst.blacklist ? ' bl' : ''}${b.kind === 'stay' ? ' st-' + b.status : ''}${b.status === 'pending' ? ' pend' : ''}${cutS ? ' cs' : ''}${cutE ? ' ce' : ''}" data-bk="${b.id}" style="grid-column:${s + 2}/${e + 2}" tabindex="0" role="button" title="${U.esc(b.guest.name)} · ${U.dm(b.from)}–${U.dm(b.to)}${gst && gst.blacklist ? ' · ברשימה השחורה' : ''}" aria-label="${b.kind === 'block' ? 'חסימה' : 'הזמנה'} ${U.esc(b.guest.name)} ${U.dm(b.from)} עד ${U.dm(b.to)}">${icon(b)}${gst && gst.blacklist ? '<i class="blm" aria-hidden="true">!</i>' : ''}${gst && gst.vip ? '<i class="vipm" aria-hidden="true">★</i>' : ''}<span>${label(b)}</span></div>`;
+      return `<div class="bar k-${b.kind} s-${b.source}${gst && gst.blacklist ? ' bl' : ''}${b.kind === 'stay' ? ' st-' + b.status : ''}${b.status === 'pending' ? ' pend' : ''}${cutS ? ' cs' : ''}${cutE ? ' ce' : ''}" data-bk="${b.id}" style="grid-column:${s + 2}/${e + 2}" tabindex="0" role="button" title="${U.esc(b.guest.name)} · ${U.dm(b.from)}–${U.dm(b.to)}${gst && gst.blacklist ? ' · ברשימה השחורה' : ''}" aria-label="${b.kind === 'block' ? 'חסימה' : 'הזמנה'} ${U.esc(b.guest.name)} ${U.dm(b.from)} עד ${U.dm(b.to)}">${icon(b)}${gst && gst.blacklist ? '<i class="blm" aria-hidden="true">!</i>' : ''}${gst && gst.vip ? '<i class="vipm" aria-hidden="true">★</i>' : ''}${Tasks.openOf(b).length ? `<i class="tskm" title="תזכורת: ${U.esc(Tasks.openOf(b).map(t => t.text).join(', '))}">🔔</i>` : ''}<span>${label(b)}</span></div>`;
     }).join('');
   }
 
@@ -57,6 +57,7 @@ const Board = (() => {
         </div>
         <button class="save" data-new="1">+ הזמנה חדשה</button>
       </div>
+      ${Tasks.panel()}
       ${(() => { const ob = S.bookings.filter(b => b.overbooked && !b.unit && Store.active(b)); return ob.length ? `<p class="msg err big" role="alert">⚠ התנגשות: ${ob.length} הזמנות מהערוץ נכנסו על יחידה תפוסה ולא דרסו אותה. הן בחניה: ${ob.map(b => `<a href="#booking-${b.id}">${U.esc(b.guest.name)} ${U.dm(b.from)} (רצו יחידה ${b.overbooked.wanted})</a>`).join(', ')}</p>` : ''; })()}
       <div class="park" data-park="1">
         <b>הזמנה חונה</b>

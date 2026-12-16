@@ -54,7 +54,7 @@ const Store = (() => {
   // Fields added from B-On / EZGO: times, infants, discount, VAT exemption, language and terms,
   // origin, agent, car, notes for the guest vs internal, files, linked units, cards, payment requests, charges.
   const EXTRA = () => ({ checkinTime: '15:00', checkoutTime: '11:00', infants: 0, discount: 0, discountType: 'sum', vatExempt: false, lang: 'he', terms: null,
-    origin: '', agent: '', car: '', custNotes: '', files: [], groupId: null, voucher: '', cards: [], requests: [], charges: [] });
+    origin: '', agent: '', car: '', custNotes: '', files: [], groupId: null, voucher: '', cards: [], requests: [], charges: [], tasks: [] });
   const ORIGIN_OF = { booking: 'בוקינג', bot: 'וואטסאפ', phone: 'טלפון' };
 
   function seed() {

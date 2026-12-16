@@ -242,6 +242,7 @@ const App = (() => {
     // If our server answers, switch to server mode (D1) and redraw with its data.
     Store.connect().then(on => {
       const m = document.getElementById('mode');
+      if (on) Tasks.checkPush();
       if (on) { m.textContent = 'מחובר לשרת: הנתונים נשמרים במסד הנתונים'; m.classList.add('on'); const lo = document.getElementById('logout'); if (lo) lo.hidden = false; if (/^#booking-new/.test(location.hash)) { /* keep the open new-booking form */ } else render(false); }
       // Pick up bookings that came from Booking.com or payments made through the link.
       if (on) setInterval(() => { if (!document.querySelector('dialog[open]') && document.visibilityState === 'visible') Store.pull().then(ch => { if (ch) refresh(); }).catch(() => {}); }, 60000);

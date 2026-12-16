@@ -94,7 +94,9 @@ export const W = {
 // Replace everything with a given state (first run, or "reset sample data").
 export function importStatements(db, st) {
   const out = [
-    ...['bookings', 'guests', 'day_prices', 'day_rules', 'day_notes', 'settings', 'payment_events', 'channel_events'].map(t => db.prepare(`DELETE FROM ${t}`)),
+    ...['bookings', 'guests', 'day_prices', 'day_rules', 'day_notes', 'payment_events', 'channel_events'].map(t => db.prepare(`DELETE FROM ${t}`)),
+    // The phones' alert keys and the login counter stay (they are not sample data).
+    db.prepare("DELETE FROM settings WHERE key NOT IN ('pushKeys', 'pushSubs', 'authFails')"),
     ...W.units(db),
     ...W.periods(db, st.periods || []),
     ...(st.guests || []).map(g => W.guest(db, g)),

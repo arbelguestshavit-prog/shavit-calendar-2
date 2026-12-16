@@ -27,11 +27,18 @@
     try { return +new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', hourCycle: 'h23' }).format(now); }
     catch (e) { return now.getUTCHours() + 2; }
   };
+  // Now in Israel as 'YYYY-MM-DD HH:MM' (compares as text with a reminder's time).
+  const nowIL = (now = new Date()) => {
+    try {
+      const f = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+      return `${todayIL(now)} ${f}`;
+    } catch (e) { return now.toISOString().slice(0, 16).replace('T', ' '); }
+  };
   const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
   const dm = s => { const d = parse(s); return `${d.getUTCDate()}.${d.getUTCMonth() + 1}`; };
   const dayLabel = s => `${DAYS[dow(s)]} ${dm(s)}`;
   const money = n => '₪' + Math.round(Number(n) || 0).toLocaleString('en-US');
-  const dates = { pad, toIso, parse, add, diff, range, dow, isDate, todayIL, hourIL, dm, dayLabel, money, DAYS };
+  const dates = { pad, toIso, parse, add, diff, range, dow, isDate, todayIL, hourIL, nowIL, dm, dayLabel, money, DAYS };
 
   const UNITS = [
     { id: 1, name: 'יחידה 1', type: 'חדר שינה + סלון', base: 2, max: 6 },
@@ -417,5 +424,33 @@
     return { action, booking: b, overbooked };
   }
 
-  root.ShavitCore = { SOURCES, sourceOf, isChannel, RULE_CODES, STATUSES, ORIGINS, VAT_PCT, dates, UNITS, phoneKey, lineTotal, make, messages, dueReminders, beds24, linkGuest, channelImport, numberBookings };
+  /* ---------- the manager's own reminders on a booking ("בלונים", "להחליף אשראי") ----------
+     b.tasks = [{ id, text, date: 'YYYY-MM-DD', time: 'HH:MM' or '', done, doneAt, notifiedAt }]
+     A reminder with no time pops up in the morning (TASK_MORNING). */
+  const TASK_MORNING = '08:00';
+  const taskAt = t => `${t.date} ${/^\d{2}:\d{2}$/.test(t.time || '') ? t.time : TASK_MORNING}`;
+  const taskOpen = (b, t) => t && !t.done && isDate(t.date) && String(t.text || '').trim() && b.status !== 'cancelled';
+  // Every open reminder, earliest first, with its booking.
+  function openTasks(bookings) {
+    const out = [];
+    for (const b of bookings || []) for (const t of b.tasks || []) if (taskOpen(b, t)) out.push({ b, t, at: taskAt(t) });
+    return out.sort((x, y) => x.at.localeCompare(y.at));
+  }
+  // Reminders whose time came and that were not sent to the phones yet.
+  const tasksToNotify = (bookings, now) => openTasks(bookings).filter(x => x.at <= now && !x.t.notifiedAt);
+  // The next time a phone alert is needed ('' = none), so the timer can skip quiet minutes.
+  const nextTaskAlert = bookings => (openTasks(bookings).find(x => !x.t.notifiedAt) || {}).at || '';
+  // A copy of the screen's tasks that keeps what the server already did (alert sent), unless the time was changed.
+  function mergeTasks(oldList, newList) {
+    const old = Object.fromEntries((oldList || []).map(t => [t.id, t]));
+    return (newList || []).map(t => {
+      const o = old[t.id];
+      if (o && o.notifiedAt && !t.notifiedAt && taskAt(o) === taskAt(t)) return Object.assign({}, t, { notifiedAt: o.notifiedAt });
+      if (o && t.notifiedAt && taskAt(o) !== taskAt(t)) { const c = Object.assign({}, t); delete c.notifiedAt; return c; }
+      return t;
+    });
+  }
+  const tasks = { MORNING: TASK_MORNING, at: taskAt, isOpen: taskOpen, open: openTasks, toNotify: tasksToNotify, next: nextTaskAlert, merge: mergeTasks };
+
+  root.ShavitCore = { tasks, SOURCES, sourceOf, isChannel, RULE_CODES, STATUSES, ORIGINS, VAT_PCT, dates, UNITS, phoneKey, lineTotal, make, messages, dueReminders, beds24, linkGuest, channelImport, numberBookings };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

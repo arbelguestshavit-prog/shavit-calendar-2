@@ -469,3 +469,31 @@ td.btns{display:flex;flex-wrap:wrap;gap:4px}
 .agkey{display:block;padding:10px;background:var(--prisoft);border-radius:8px;font-size:15px;user-select:all}
 .ops b.ok{color:var(--ok)}
 .wabar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:-6px 0 14px;padding:8px 10px;background:#f3fbf6;border:1px solid #bfe9cf;border-radius:12px}.wabar .btn.wa[disabled]{opacity:.5;cursor:not-allowed}
+
+/* ---- the manager's own reminders ---- */
+.tasks-today{margin-bottom:14px;border-inline-start:4px solid var(--ph)}
+.tasks-today h2,.tasks-card h2{display:flex;align-items:center;gap:8px}
+.tlist{list-style:none;margin:6px 0;padding:0}
+.tlist li{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.tlist li b{display:block;color:var(--ink)}
+.tlist li:last-child{border-bottom:0}
+.tlist input[type=checkbox],.tedit input[type=checkbox]{width:22px;height:22px;flex:none}
+.tlist li span{color:var(--mute);font-size:14px;display:block}
+.tlist li.late em,.tedit li.late input[type=date]{color:var(--bad);font-style:normal;font-weight:700}
+.tasks-today details summary,.tasks-card details summary{cursor:pointer;color:var(--pri);min-height:36px;display:flex;align-items:center}
+.phone{margin:10px 0 0;font-size:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tedit{list-style:none;margin:8px 0;padding:0}
+.tedit li{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.tedit li.done .tt{text-decoration:line-through;color:var(--mute)}
+.tedit input:not([type=checkbox]),.tadd input{min-height:40px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;min-width:0}
+.tadd .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.tadd .trow{display:grid;grid-template-columns:1fr auto auto auto;gap:8px}
+.bar .tskm{font-style:normal;font-size:12px;margin-inline-end:2px}
+@media (max-width:640px){
+  .tedit li{grid-template-columns:auto 1fr 1fr}
+  .tedit li .tt{grid-column:2/-1}
+  .tedit li input[type=date]{grid-column:2}
+  .tedit li small{grid-column:2/-1}
+  .tadd .trow{grid-template-columns:1fr 1fr}
+  .tadd .trow #t-text{grid-column:1/-1}
+}

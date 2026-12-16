@@ -8,6 +8,8 @@ import '../public/js/providers.js';
 import { loadState, isEmpty, importStatements, W } from './db.js';
 import { payPage, simplePage } from './pay-page.js';
 import { beds24Live, Beds24Error } from './beds24-live.js';
+import * as Push from './push.js';
+import { runTaskAlerts, taskNext, pushOpts } from './alerts.js';
 import { agentRest, agentMcp, listKeys, createKey, revokeKey, readLog, SCOPES, AgentError } from './agents.js';
 
 const Core = globalThis.ShavitCore;
@@ -70,6 +72,7 @@ function mergeBooking(old, b) {
   const hv = new Set(b.log.map(x => x.at + x.text));
   for (const x of old.log || []) if (!hv.has(x.at + x.text)) b.log.push(x);
   b.sent = Object.assign({}, old.sent || {}, b.sent || {});
+  b.tasks = Core.tasks.merge(old.tasks, b.tasks);
   b.payToken = b.payToken || old.payToken;
   b.createdAt = old.createdAt || b.createdAt;
   return b;
@@ -245,6 +248,9 @@ async function sync(db, env, ch, origin) {
   if (ch.clearApiLog) stm.push(W.clearLog(db));
   for (const [k, r] of Object.entries(ch.rules || {})) { if (r) next.rules[k] = r; else delete next.rules[k]; }
   for (const pl of ['direct', 'booking']) for (const [k, o] of Object.entries((ch.ov || {})[pl] || {})) { if (o) next.ov[pl][k] = o; else delete next.ov[pl][k]; }
+  // When the next phone alert is due, so the 5-minute timer reads one line instead of every booking.
+  const nextAlert = Core.tasks.next(next.bookings);
+  if (nextAlert !== await taskNext(db)) stm.push(W.setting(db, 'taskNext', nextAlert));
   if (stm.length) await db.batch(stm);
   // After the save: tell the channel manager (mock).
   const svc = services(env, db, origin, next);
@@ -585,6 +591,26 @@ export async function handle(request, env, ctx) {
     if (path === '/api/reminders/run' && method === 'POST') {
       if (env.CRON_SECRET && request.headers.get('x-shavit-secret') !== env.CRON_SECRET && request.headers.get('sec-fetch-site') !== 'same-origin') throw new HttpError(403, 'סוד לא נכון');
       return json(await runReminders(db, env, origin, true, { today: url.searchParams.get('today'), hour: url.searchParams.get('hour') }));
+    }
+
+    // The manager's own reminders: phone alerts (Web Push).
+    if (path === '/api/push/key' && method === 'GET') {
+      const k = await Push.vapidKeys(db);
+      return json({ publicKey: k.publicKey, phones: (await Push.subscriptions(db)).map(s => ({ device: s.device, at: s.at })) });
+    }
+    if (path === '/api/push/subscribe' && method === 'POST') {
+      const q = await body(request);
+      try { return json({ ok: true, phones: await Push.addSubscription(db, q.subscription, q.device) }); }
+      catch (e) { throw new HttpError(400, e.message); }
+    }
+    if (path === '/api/push/unsubscribe' && method === 'POST') { const q = await body(request); return json({ ok: true, phones: await Push.removeSubscription(db, String(q.endpoint || '')) }); }
+    if (path === '/api/push/test' && method === 'POST') {
+      return json(await Push.sendAll(db, { title: 'בדיקת התראה', body: 'ככה ייראו התזכורות מהיומן של צימרים שביט', url: '/#board', tag: 'test' }, pushOpts(env, origin)));
+    }
+    // A timer (every 5 minutes) asks to send the alerts that are due.
+    if (path === '/api/tasks/notify' && method === 'POST') {
+      if (request.headers.get('x-shavit-secret') !== env.CRON_SECRET || !env.CRON_SECRET) { if (request.headers.get('sec-fetch-site') !== 'same-origin') throw new HttpError(403, 'סוד לא נכון'); }
+      return json(await runTaskAlerts(db, env, origin, { force: url.searchParams.get('force') === '1', now: url.searchParams.get('now') || undefined }));
     }
 
     // Stage 4: the permanent payment link the guest gets: /pay/<token>?k=deposit|balance|guarantee
