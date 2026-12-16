@@ -110,7 +110,7 @@ const App = (() => {
     const h = (location.hash || '#board').slice(1);
     const [name, ...rest] = h.split('-');
     const id = rest.join('-');
-    const key = ['prices', 'board', 'booking', 'pay', 'mocks', 'guests', 'reports', 'wubook'].includes(name) ? name : name === 'guest' ? 'guests' : name === 'demopay' || name === 'demodoc' ? 'demo' : 'board';
+    const key = ['prices', 'board', 'booking', 'pay', 'mocks', 'guests', 'reports', 'wubook', 'agents'].includes(name) ? name : name === 'guest' ? 'guests' : name === 'demopay' || name === 'demodoc' ? 'demo' : 'board';
     document.querySelectorAll('main > section').forEach(s => { s.hidden = s.id !== 'v-' + key; });
     document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + key || (key === 'booking' && a.getAttribute('href') === '#booking-new' && id === 'new')));
     const el = document.getElementById('v-' + key);
@@ -121,6 +121,7 @@ const App = (() => {
     if (key === 'demo') { if (name === 'demopay') IcountUI.payPage(el, id); else IcountUI.docPage(el, id); }
     if (key === 'wubook') { if (!views.wubook) { WubookUI.mount(el); views.wubook = 1; } WubookUI.render(); }
     if (key === 'mocks') mocksView(el);
+    if (key === 'agents') { if (!views.agents) { AgentsUI.mount(el); views.agents = 1; } AgentsUI.render(); }
     if (key === 'guests') { if (!views.guests) { Guests.mount(el); views.guests = 1; } name === 'guest' ? Guests.card(el, id) : Guests.list(el); }
     if (key === 'reports') { if (!views.reports) { Reports.mount(el); views.reports = 1; } Reports.render(el); }
     document.getElementById('mockcount').textContent = Store.state.apiLog.length || '';
