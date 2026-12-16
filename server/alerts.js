@@ -37,7 +37,9 @@ export async function runTaskAlerts(db, env, origin, { force = false, now = D.no
     }
   }
   const at = nowIso(), stm = [];
-  for (const x of due) x.t.notifiedAt = at;
+  // Marked as handled either way (so the timer does not read the whole calendar every 5 minutes),
+  // but when no phone got it the screens say so instead of "sent".
+  for (const x of due) { x.t.notifiedAt = at; if (res.sent > 0) delete x.t.missed; else x.t.missed = true; }
   for (const b of new Set(due.map(x => x.b))) stm.push(W.booking(db, b));
   const after = Core.tasks.next(st.bookings);
   stm.push(W.setting(db, 'taskNext', after));

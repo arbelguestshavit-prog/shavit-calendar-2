@@ -14,3 +14,4 @@ database_id = "bc94b699-7c20-4597-aaee-d64e22b047bd"
 
 [vars]
 INTEGRATIONS = "mock"
+BEDS24_MODE = "live"

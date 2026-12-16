@@ -81,7 +81,7 @@ const App = (() => {
     const chanBox = !real ? '' : `<div class="chanbox ${C.pending || C.pullError ? 'bad' : 'good'}">
         <b>Beds24 מחובר באמת${sends ? '' : ' (קריאה בלבד)'}</b>
         ${C.pending ? `<p class="msg err">${C.pending} עדכונים מחכים לשליחה ל-Beds24. הניסיון האחרון נכשל${C.failedAt ? ' ב-' + when(C.failedAt) : ''}: <span dir="ltr">${U.esc(C.error)}</span><br>הם נשמרו ונשלחים שוב אוטומטית בכל דקה. עד אז ייתכן ש-Beds24 מציג יחידה תפוסה כפנויה.</p>` : `<p class="msg ok">כל העדכונים נשלחו ל-Beds24${C.lastOk ? ' (שליחה חוזרת אחרונה הצליחה ב-' + when(C.lastOk) + ')' : ''}.</p>`}
-        ${C.pullError ? `<p class="msg err">בדיקת הזמנות שפוספסו נכשלה: <span dir="ltr">${U.esc(C.pullError)}</span></p>` : `<p class="muted">הזמנה מבוקינג נכנסת לבד תוך שניות. בנוסף, כל 10 דקות היומן בודק ב-Beds24 אם פוספסה הזמנה${C.lastPull ? ' (בדיקה אחרונה: ' + when(C.lastPull) + ')' : ''}. הבדיקה רצה כשהיומן פתוח באחד המכשירים.</p>`}
+        ${C.pullError ? `<p class="msg err">בדיקת הזמנות שפוספסו נכשלה: <span dir="ltr">${U.esc(C.pullError)}</span></p>` : `<p class="muted">הזמנה מבוקינג נכנסת לבד תוך שניות. בנוסף, כל 10 דקות היומן בודק ב-Beds24 אם פוספסה הזמנה${C.lastPull ? ' (בדיקה אחרונה: ' + when(C.lastPull) + ')' : ''}. ${C.timer ? 'הבדיקה רצה גם כשהיומן סגור.' : 'הבדיקה רצה כשהיומן פתוח באחד המכשירים.'}</p>`}
         <div class="btns">${C.pending ? '<button class="pri" data-act="chretry">שליחה חוזרת עכשיו</button>' : ''}<button data-act="chpull">בדיקת הזמנות שפוספסו עכשיו</button></div></div>`;
     el.innerHTML = `<div class="ph"><h1>${real ? 'חיבורים' : 'חיבורים מדומים'}</h1>
       <p>${real ? `<b>Beds24 מחובר באמת</b>${sends ? ': כל שינוי של מחיר, סגירה או הזמנה נשלח ל-Beds24 האמיתי' : ', בקריאה בלבד'}. Z-Credit, iCount ו-shavit-bot עדיין מדומים. כל קריאה נרשמת כאן.` : 'כל קריאה ל-Beds24, Z-Credit, iCount ו-shavit-bot נרשמת כאן עם הבקשה והתשובה לדוגמה. שום קריאה לא יוצאת החוצה.'}</p>
@@ -93,9 +93,9 @@ const App = (() => {
           <div class="btns">${real ? '' : '<button data-ch="new">סימולציה: הזמנה חדשה מבוקינג</button><button data-ch="modify">סימולציה: שינוי הזמנה</button><button data-ch="cancel">סימולציה: ביטול הזמנה</button><button data-ch="overbook">סימולציה: הזמנה על יחידה תפוסה</button>'}<button class="ghost" data-act="fullsync">סנכרון מלא של מחירים וזמינות</button></div>
           ${parked.length ? `<p class="msg err">${parked.length} הזמנות מבוקינג נכנסו על יחידה תפוסה ומחכות בחניה: ${parked.map(b => `<a href="#booking-${b.id}">${U.esc(b.guest.name)} ${U.dm(b.from)}</a>`).join(', ')}</p>` : ''}
           <div id="ch-out"></div></section>
-        <section class="ops"><h2>תזכורות וואטסאפ אוטומטיות</h2>
-          <p class="muted">בשרת זה רץ כל שעה. כאן רואים מה אמור לצאת עכשיו ואפשר לשלוח.</p>
-          <div class="btns"><button data-act="remcheck">מה אמור לצאת עכשיו?</button><button class="ghost" data-act="remrun">שליחת התזכורות עכשיו</button></div>
+        <section class="ops"><h2>תזכורות וואטסאפ לאורחים</h2>
+          <p class="muted">${Mock.off ? 'שום תזכורת לא נשלחת לאורחים אוטומטית. כאן רואים למי כדאי לשלוח עכשיו, ואת ההודעה עצמה שולחים ידנית מעמוד ההזמנה.' : 'כאן רואים מה אמור לצאת עכשיו ואפשר לנסות שליחה מדומה.'}</p>
+          <div class="btns"><button data-act="remcheck">מה אמור לצאת עכשיו?</button>${Mock.off ? '' : '<button class="ghost" data-act="remrun">שליחת התזכורות עכשיו</button>'}</div>
           <div id="rem-out"></div></section>
         <section class="ops"><h2>גיבוי</h2>
           ${backupHtml(bk)}
@@ -168,6 +168,11 @@ const App = (() => {
     chip.textContent = C.pending ? `Beds24: ${C.pending} עדכונים מחכים לשליחה` : C.pullError ? 'Beds24: בדיקת ההזמנות נכשלה' : C.mode === 'live' ? 'Beds24 מחובר ומעודכן' : 'Beds24 מחובר (קריאה בלבד)';
     text.textContent = `Beds24 מחובר באמת${C.mode === 'live' ? ': מחירים, סגירות והזמנות נשלחים אליו' : ' בקריאה בלבד'}. סליקה וחשבוניות עדיין מדומות.`;
     if (tab && tab.firstChild && tab.firstChild.nodeType === 3) tab.firstChild.textContent = 'חיבורים ';
+    // Real data: the practice screen of WuBook (a simulation, not connected) leaves the menu, and
+    // on a phone the long sentence gives way to the two short status chips.
+    const wb = document.querySelector('.tabs a[href="#wubook"]');
+    if (wb) wb.hidden = Mock.off;
+    document.body.classList.toggle('realdata', Mock.off);
   }
 
   function go(h) { if (location.hash === '#' + h) route(); else location.hash = h; }

@@ -151,7 +151,7 @@ const Prices = (() => {
       `<tr class="${u.id === 0 ? 'whole' : ''}"><th class="un" scope="row"><b>${U.esc(u.name)}</b><small>${U.esc(u.type)}</small></th>${days.map(d => cell(u.id, d)).join('')}</tr>`).join('');
 
     root.innerHTML = `
-      <div class="ph"><h1>מחירים וזמינות</h1><p>כל היחידות לפי ימים. המחירים כוללים מע״מ. נתונים לדוגמה בלבד.</p></div>
+      <div class="ph"><h1>מחירים וזמינות</h1><p>כל היחידות לפי ימים. המחירים כוללים מע״מ.${Mock.off ? '' : ' נתונים לדוגמה בלבד.'}</p></div>
       <div class="toolbar">
         <div class="seg" role="group" aria-label="מחירון">
           <button data-plan="direct" class="${V.plan === 'direct' ? 'on' : ''}">עריכת מחיר ישיר (בוט)</button>

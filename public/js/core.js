@@ -425,7 +425,7 @@
   }
 
   /* ---------- the manager's own reminders on a booking ("בלונים", "להחליף אשראי") ----------
-     b.tasks = [{ id, text, date: 'YYYY-MM-DD', time: 'HH:MM' or '', done, doneAt, notifiedAt }]
+     b.tasks = [{ id, text, date: 'YYYY-MM-DD', time: 'HH:MM' or '', done, doneAt, notifiedAt, missed (no phone got the alert) }]
      A reminder with no time pops up in the morning (TASK_MORNING). */
   const TASK_MORNING = '08:00';
   const taskAt = t => `${t.date} ${/^\d{2}:\d{2}$/.test(t.time || '') ? t.time : TASK_MORNING}`;
@@ -445,8 +445,8 @@
     const old = Object.fromEntries((oldList || []).map(t => [t.id, t]));
     return (newList || []).map(t => {
       const o = old[t.id];
-      if (o && o.notifiedAt && !t.notifiedAt && taskAt(o) === taskAt(t)) return Object.assign({}, t, { notifiedAt: o.notifiedAt });
-      if (o && t.notifiedAt && taskAt(o) !== taskAt(t)) { const c = Object.assign({}, t); delete c.notifiedAt; return c; }
+      if (o && o.notifiedAt && !t.notifiedAt && taskAt(o) === taskAt(t)) return Object.assign({}, t, { notifiedAt: o.notifiedAt }, o.missed ? { missed: true } : {});
+      if (o && t.notifiedAt && taskAt(o) !== taskAt(t)) { const c = Object.assign({}, t); delete c.notifiedAt; delete c.missed; return c; }
       return t;
     });
   }
