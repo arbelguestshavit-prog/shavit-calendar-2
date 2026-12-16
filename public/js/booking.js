@@ -74,6 +74,21 @@ const Booking = (() => {
   function opt(map, cur) { return Object.entries(map).map(([k, v]) => `<option value="${k}" ${String(cur) === k ? 'selected' : ''}>${U.esc(typeof v === 'string' ? v : v.label)}</option>`).join(''); }
   const inp = (path, label, type = 'text', extra = '') => `<label>${label}<input type="${type}" data-k="${path}" value="${U.esc(g(F, path) ?? '')}" ${type === 'number' ? 'inputmode="numeric"' : ''} ${extra}></label>`;
 
+  // The owner's own WhatsApp: each button opens WhatsApp (phone or computer) in the chat with the guest,
+  // with a ready text that the owner can edit and sends by hand. Nothing is sent by the system.
+  function waBar(b) {
+    const wa = (label, text, hint) => `<a class="btn wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b, text))}"${hint ? ` title="${U.esc(hint)}"` : ''}>${label}</a>`;
+    if (!Store.waLink(b)) return `<div class="wabar" role="group" aria-label="וואטסאפ שלי"><b>וואטסאפ שלי:</b> <span class="muted">חסר מספר טלפון של האורח</span></div>`;
+    const t = Store.waTexts(b);
+    return `<div class="wabar" role="group" aria-label="וואטסאפ שלי"><b>וואטסאפ שלי:</b>
+        ${wa('צ׳אט עם האורח', '', 'פותח את השיחה עם האורח, בלי טקסט מוכן')}
+        ${t.invoice ? wa('החשבונית מוכנה', t.invoice, 'הודעה עם הקישור לחשבונית האחרונה שהופקה') : '<button class="btn wa" disabled title="עוד לא הופקה חשבונית להזמנה הזאת">החשבונית מוכנה</button>'}
+        ${wa('לינק לתשלום באשראי', t.pay, 'הודעה עם הלינק לתשלום והסכום')}
+        ${wa('אשראי לביטחון', t.guarantee, 'הודעה עם הלינק לאשראי לביטחון, בלי חיוב')}
+        ${wa('אישור הזמנה', Store.confirmText(b), 'הודעת אישור ההזמנה')}
+      </div>`;
+  }
+
   function render() {
     const b = F, isStay = b.kind === 'stay', isBlock = b.kind === 'block';
     const unitOpts = `${isStay ? `<option value="" ${!b.unit ? 'selected' : ''}>ללא שיבוץ (חניה)</option>` : ''}${isStay && !G.length ? '<option value="all">כל המתחם (כל 7 היחידות)</option>' : ''}${Store.UNITS.map(u => `<option value="${u.id}" ${+b.unit === u.id ? 'selected' : ''}>${U.esc(u.name)} · ${U.esc(u.type)} (עד ${u.max})</option>`).join('')}`;
@@ -85,8 +100,6 @@ const Booking = (() => {
         <p>${b.extRef ? `מספר בבוקינג ${U.esc(b.extRef)} · ` : ''}${b.isNew ? 'כל השדות ניתנים לעריכה. נתונים לדוגמה.' : `<span class="stp st-${b.status}">${U.esc(STATUS[b.status] || b.status)}</span> · מספר הזמנה <b>${U.esc(b.num || b.id)}</b>`}</p></div>
       ${b.isNew || isBlock ? '' : `<div class="bktools" role="toolbar" aria-label="פעולות על ההזמנה">
         <button data-t="print">צפייה והדפסה</button>
-        ${Store.waLink(b) ? `<a class="btn wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b))}">וואטסאפ ללקוח</a>
-        <a class="btn wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b, Store.confirmText(b)))}">אישור הזמנה בוואטסאפ שלי</a>` : ''}
         <button data-t="send-whatsapp">שליחה לאישור וחתימה בוואטסאפ</button>
         <button data-t="send-sms">ב-SMS</button>
         <button data-t="send-email">במייל</button>
@@ -94,7 +107,8 @@ const Booking = (() => {
         <button data-t="files">קבצים${b.files && b.files.length ? ` (${b.files.length})` : ''}</button>
         ${b.guestId ? `<a class="btn ghost" href="#guest-${U.esc(b.guestId)}">כרטיס לקוח</a>` : ''}
         ${b.status !== 'cancelled' && b.kind === 'stay' ? (b.status === 'checkedin' ? '<button class="pri" data-t="checkout">צ׳ק אאוט</button>' : b.status !== 'checkedout' ? '<button class="pri" data-t="checkin">צ׳ק אין</button>' : '') : ''}
-      </div>`}
+      </div>
+      ${waBar(b)}`}
       <div class="bk">
         <div class="bkmain">
           <section class="card"><h2>1. סטטוס ותאריכים</h2>
