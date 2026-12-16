@@ -105,3 +105,19 @@ test('hourly reminders timer gets in with its own secret only', async () => {
   assert.equal(await gate(new Request('https://x.test/api/reminders/run', { method: 'POST', headers: { 'x-shavit-secret': 'cron-1' } }), env), null);
   assert.equal((await gate(new Request('https://x.test/api/reminders/run', { method: 'POST', headers: { 'x-shavit-secret': 'nope' } }), env)).status, 401);
 });
+
+test('a device that keeps using the calendar stays logged in (session renewed after a day)', async () => {
+  const { renewal } = await import('../server/auth.js');
+  const now = Date.now();
+  const fresh = await makeSession(ENV, now);
+  const req = v => new Request('https://x.test/', { headers: { cookie: `shavit_session=${v}` } });
+  assert.equal(await renewal(req(fresh), ENV, now), null, 'brand-new session: nothing to renew');
+  const old = await makeSession(ENV, now - 5 * 864e5); // logged in 5 days ago
+  const c = await renewal(req(old), ENV, now);
+  assert.match(c, /^shavit_session=\d+\./);
+  assert.match(c, /Max-Age=2592000/);
+  const exp = +c.split('=')[1].split('.')[0];
+  assert.ok(exp > now + 29 * 864e5, 'a full 30 days again');
+  assert.equal(await renewal(req('9999999999999.bad'), ENV, now), null, 'forged cookie is not renewed');
+  assert.equal(await renewal(req(await makeSession(ENV, now - 31 * 864e5)), ENV, now), null, 'expired is not renewed');
+});

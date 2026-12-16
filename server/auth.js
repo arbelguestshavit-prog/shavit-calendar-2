@@ -108,6 +108,16 @@ export function loginPage({ error = '', next = '/', closed = false } = {}) {
 const htmlRes = (text, status = 200, headers = {}) => new Response(text, { status, headers: Object.assign({ 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY' }, headers) });
 const safeNext = n => (typeof n === 'string' && /^\/(?!\/)/.test(n) && !n.startsWith('/login') ? n : '/');
 
+/* Keeps a device logged in while it is used: a session older than a day gets a fresh
+   30 days. So the phone icon asks for the password only after 30 days without opening it. */
+export async function renewal(request, env, now = Date.now()) {
+  const v = cookieOf(request, COOKIE);
+  if (!(await validSession(env, v, now))) return null;
+  if (+String(v).split('.')[0] - now > (DAYS - 1) * 864e5) return null;
+  const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
+  return `${COOKIE}=${await makeSession(env, now)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DAYS * 86400}${secure}`;
+}
+
 /* The gate. Returns a Response when the request is answered here (login page, refusal,
    redirect), or null when the request may go on to the site. */
 export async function gate(request, env) {
