@@ -12,6 +12,7 @@
      /api/pay/callback/...           payment provider (secret)
      /api/channel/beds24/webhook     Beds24 ping (content is never trusted)
      /api/reminders/run              hourly timer (secret header x-shavit-secret)
+     /api/backup/download            nightly Drive copy, header x-shavit-backup (secret BACKUP_TOKEN)
      /api/health                     shows only "is the server up" when not logged in
      /api/agent/...  /api/mcp        bots and agents: each call needs its own agent key,
                                      checked in server/agents.js (no key = refused) */
@@ -154,6 +155,9 @@ export async function gate(request, env) {
   if (/^\/api\/(agent|mcp)(\/|$)/.test(path)) return null;
   // The hourly reminders timer proves itself with its own secret.
   if (path === '/api/reminders/run' && env.CRON_SECRET && request.headers.get('x-shavit-secret') === env.CRON_SECRET) return null;
+  // The nightly Google Drive copy (off until BACKUP_TOKEN is set) may only download the backup.
+  if (path === '/api/backup/download' && method === 'GET' && env.BACKUP_TOKEN && String(env.BACKUP_TOKEN).length >= 24
+      && request.headers.get('x-shavit-backup') === env.BACKUP_TOKEN) return null;
 
   if (await validSession(env, cookieOf(request, COOKIE))) return null;
 
