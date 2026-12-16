@@ -200,6 +200,12 @@ async function sync(db, env, ch, origin) {
   const stm = [], keys = [], toBeds24 = [];
   const C = Core.make(() => next);
   const warnings = [], rejected = [], adjusted = [];
+  // Real data: nothing is ever deleted (a booking is cancelled, never removed). A save that tries to
+  // delete is refused whole, so a confused screen can never wipe the calendar.
+  if (env.DEMO_MODE !== '1') {
+    const gone = Object.values(ch.bookings || {}).filter(v => v === null).length + Object.values(ch.guests || {}).filter(v => v === null).length;
+    if (gone) throw new HttpError(409, 'ביומן האמיתי לא מוחקים הזמנות או אורחים. שום דבר לא נשמר מהשינוי הזה.');
+  }
   // Each booking is checked on its own: one bad booking is refused alone and
   // every other change in the same save still goes in.
   for (const [id, raw] of Object.entries(ch.bookings || {})) {
@@ -414,7 +420,7 @@ export async function handle(request, env, ctx) {
       if (missing.length) { for (const b of missing) C.freeze(b); await db.batch(missing.map(b => W.booking(db, b))); }
       const work = upkeep(db, env, origin).catch(() => null);
       if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(work);
-      return json({ state: st, channel: await channelInfo(db, env) });
+      return json({ state: st, channel: await channelInfo(db, env), demo: env.DEMO_MODE === '1' });
     }
     if (path === '/api/import' && method === 'POST') {
       const b = await body(request);

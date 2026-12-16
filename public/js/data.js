@@ -188,12 +188,17 @@ const Store = (() => {
   function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage off */ } }
   function save() { Core.numberBookings(S); saveLocal(); if (remote) schedulePush(); }
   function reset() {
-    S = seed(); finishSeed(); saveLocal();
-    if (remote) return api('POST', '/api/import', { state: S, force: true }).then(refresh);
+    // With a server, the data on screen is replaced only after the server agreed to the reset.
+    // (Otherwise a refused reset would leave sample data here, and the next save would send it.)
+    const keepS = S;
+    S = seed(); finishSeed();
+    if (remote) { const fresh = S; S = keepS; return api('POST', '/api/import', { state: fresh, force: true }).then(refresh); }
+    saveLocal();
   }
 
   /* ---------- server mode ---------- */
   let channel = { mode: 'mock', pending: 0, error: '' }; // the channel manager connection, as the server reports it
+  let demo = false; // the server says it is in demo mode (sample data, reset allowed)
   let remote = false, synced = null, pushTimer = null, pushing = Promise.resolve();
   async function api(method, url, body) {
     const r = await fetch(url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -250,6 +255,7 @@ const Store = (() => {
     const st = await api('GET', '/api/state');
     S = Object.assign({ v: 5, apiLog: [] }, st.state);
     if (st.channel) channel = st.channel;
+    demo = !!st.demo;
     synced = snap(S);
     if (Core.numberBookings(S)) save(); else saveLocal(); // bookings that arrived without a number get one
     return true;
@@ -345,6 +351,6 @@ const Store = (() => {
     UNITS, WHOLE, SOURCES, addonLine, lineTotal, catalog, hasAddon, guest, findGuest, guestBookings, linkGuest, phoneKey, get state() { return S; }, save, saveLocal, reset,
     price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats, checkStay, quote, channelDay,
     freeze, nights, totals, plan, upsert, get, waLink, confirmText, waTexts, keep, remove, blank, active, covers, payUrl, group, cards, EXTRA, STATUSES: Core.STATUSES, ORIGINS: Core.ORIGINS,
-    connect, pull, api, get remote() { return remote; }, get channel() { return channel; },
+    connect, pull, api, get remote() { return remote; }, get channel() { return channel; }, get demo() { return demo; },
   };
 })();

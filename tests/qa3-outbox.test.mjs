@@ -112,3 +112,21 @@ test('with a real Beds24 the simulation buttons are refused', async () => {
   assert.equal(f.calls.length, 0);
   t.close();
 });
+
+test('real data (DEMO_MODE 0): a save that deletes bookings or guests is refused whole, nothing changes', async () => {
+  const t = await setup();
+  t.env.DEMO_MODE = '0';
+  const before = await t.state();
+  const wipe = { bookings: Object.fromEntries(before.bookings.map(b => [b.id, null])), guests: Object.fromEntries(before.guests.map(g => [g.id, null])), settings: { payProvider: 'icount', depositPct: 99 } };
+  const r = await t.call('POST', '/api/sync', wipe);
+  assert.equal(r.status, 409);
+  const one = await t.call('POST', '/api/sync', { bookings: { [before.bookings[0].id]: null } });
+  assert.equal(one.status, 409);
+  const after = await t.state();
+  assert.equal(after.bookings.length, before.bookings.length);
+  assert.equal(after.guests.length, before.guests.length);
+  assert.deepEqual(after.settings, before.settings);
+  assert.equal((await t.call('POST', '/api/import', { state: t.sample, force: true })).status, 403);
+  assert.equal((await t.call('GET', '/api/state')).data.demo, false);
+  t.close();
+});

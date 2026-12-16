@@ -102,7 +102,7 @@ const App = (() => {
           <div class="btns">${Store.remote ? '<a class="btn" href="/api/backup/download" download>הורדת גיבוי למחשב</a>' : '<button data-act="backup-local">הורדת גיבוי למחשב</button>'}</div></section>
       </div>
       <h2 class="sub">יומן קריאות</h2>
-      <div class="toolbar"><button class="ghost" data-act="clear">ניקוי היומן</button><button class="danger" data-act="reset">איפוס כל נתוני הדוגמה</button></div>
+      <div class="toolbar"><button class="ghost" data-act="clear">ניקוי היומן</button>${!Store.remote || Store.demo ? '<button class="danger" data-act="reset">איפוס כל נתוני הדוגמה</button>' : ''}</div>
       ${L.length ? `<ul class="apilog">${L.map(c => `<li><details><summary><span class="svc">${U.esc(c.service)}</span><b dir="ltr">${U.esc(c.method)} ${U.esc(c.url.replace(/^https:\/\//, ''))}</b><small>${U.esc(c.at)}</small></summary>
         <div class="io"><div><h3>בקשה</h3><pre dir="ltr">${U.esc(JSON.stringify(c.request, null, 2))}</pre></div><div><h3>תשובה מדומה</h3><pre dir="ltr">${U.esc(JSON.stringify(c.response, null, 2))}</pre></div></div></details></li>`).join('')}</ul>`
         : '<p class="empty">עוד אין קריאות. נסו לשמור שינוי מחיר, לגרור הזמנה מבוקינג או לשלוח לינק תשלום.</p>'}`;
