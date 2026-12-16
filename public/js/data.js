@@ -185,7 +185,9 @@ const Store = (() => {
     Core.numberBookings(S);
     for (const b of S.bookings) if (b._paidFull) { delete b._paidFull; const t = totals(b); b.payments = [{ amount: t.total, at: U.dmy(b.from), method: b.source === 'booking' ? 'בוקינג' : 'אשראי', ref: '' }]; }
   }
-  function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage off */ } }
+  // With a server, nothing is kept in the browser: the data lives in the database only
+  // (no stale copy to fall back on by mistake, and nothing left on the device after "יציאה").
+  function saveLocal() { if (remote) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage off */ } }
   function save() { Core.numberBookings(S); saveLocal(); if (remote) schedulePush(); }
   function reset() {
     // With a server, the data on screen is replaced only after the server agreed to the reset.
@@ -200,12 +202,20 @@ const Store = (() => {
   let channel = { mode: 'mock', pending: 0, error: '' }; // the channel manager connection, as the server reports it
   let demo = false; // the server says it is in demo mode (sample data, reset allowed)
   let remote = false, synced = null, pushTimer = null, pushing = Promise.resolve();
+  let rev = null;          // the server's change counter that our copy matches
+  let unsaved = false;     // changes made here that the server has not confirmed yet
+  let down = '';           // the server exists but did not answer at start-up (the screens stay locked)
+  let retryTimer = null;
+  const PEND = 'shavit-pending-v1', SEEN = 'shavit-server';
+  const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* storage off */ } }, del: k => { try { localStorage.removeItem(k); } catch (e) { /* storage off */ } } };
   async function api(method, url, body) {
-    const r = await fetch(url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    let r;
+    try { r = await fetch(url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }); }
+    catch (e) { throw Object.assign(new Error('אין חיבור לשרת'), { network: true }); }
     let data = null;
     try { data = await r.json(); } catch (e) { /* not json */ }
     // The login expired (or was never made): back to the login page instead of showing sample data.
-    if (r.status === 401 && data && data.login && typeof location !== 'undefined') { location.href = '/login'; throw new Error('צריך להתחבר מחדש'); }
+    if (r.status === 401 && data && data.login && typeof location !== 'undefined') { location.href = '/login'; throw Object.assign(new Error('צריך להתחבר מחדש'), { login: true, status: 401 }); }
     if (!r.ok) { const err = new Error((data && data.error) || `שגיאת שרת ${r.status}`); err.status = r.status; err.data = data; throw err; }
     return data;
   }
@@ -230,11 +240,18 @@ const Store = (() => {
   async function push() {
     if (!remote || !synced) return;
     const now = snap(S), c = changes(synced, now);
-    if (!Object.keys(c).length) return;
+    if (!Object.keys(c).length) { if (unsaved) { unsaved = false; ls.del(PEND); } return; }
     let resync = false;
+    // Kept on this device until the server confirms, so a dropped connection, a server error or an
+    // expired login never loses a booking: it is sent again (also after logging in again).
+    ls.set(PEND, JSON.stringify({ at: Date.now(), changes: c }));
     try {
       const r = await api('POST', '/api/sync', c);
       synced = now;
+      ls.del(PEND);
+      if (unsaved) { unsaved = false; U.toast('החיבור חזר, והכול נשמר בשרת', 'ok'); }
+      // Nobody else saved in between: our copy is exactly the server's, so the next check reads one line.
+      if (r && r.prevRev != null && String(r.prevRev) === String(rev) && r.rev - r.prevRev === r.bumps) rev = r.rev;
       if (r && r.warnings && r.warnings.length) U.toast(r.warnings[0], '');
       // Saved here, but Beds24 did not take the update: the server keeps it and sends it again by itself.
       if (r && r.channel) { const was = channel.pending; channel = Object.assign({}, channel, r.channel); if (r.channel.pending && !was) U.toast('נשמר ביומן. העדכון ל-Beds24 לא עבר עכשיו, והוא יישלח שוב אוטומטית', 'err'); }
@@ -242,6 +259,16 @@ const Store = (() => {
       if (r && r.rejected && r.rejected.length) { U.toast(`השרת לא שמר את ${r.rejected[0].guest || 'ההזמנה'}: ${r.rejected[0].error}`, 'err'); resync = true; }
       if (r && r.adjusted && r.adjusted.length) { U.toast('הזמנה מהערוץ נכנסה על יחידה תפוסה ומחכה בחניה', 'err'); resync = true; }
     } catch (e) {
+      if (e.network || e.login || !e.status || e.status >= 500) {
+        // Not saved and not refused: keep what is on screen and try again by itself.
+        if (!unsaved) U.toast('השינוי עוד לא נשמר בשרת (אין חיבור). הוא שמור במכשיר הזה ויישלח שוב אוטומטית. לא לסגור את הדף.', 'err');
+        unsaved = true;
+        clearTimeout(retryTimer);
+        if (!e.login) retryTimer = setTimeout(() => { pushing = pushing.then(push); }, 8000);
+        return;
+      }
+      ls.del(PEND);
+      unsaved = false;
       U.toast('השמירה בשרת נכשלה: ' + e.message, 'err');
       resync = true;
     }
@@ -252,10 +279,12 @@ const Store = (() => {
     if (window.App) App.refresh();
   }
   async function refresh() {
-    const st = await api('GET', '/api/state');
-    S = Object.assign({ v: 5, apiLog: [] }, st.state);
+    const st = await api('GET', '/api/state' + (rev != null && synced ? '?rev=' + encodeURIComponent(rev) : ''));
     if (st.channel) channel = st.channel;
     demo = !!st.demo;
+    if (st.unchanged) return false; // nothing new on the server
+    rev = st.rev != null ? st.rev : null;
+    S = Object.assign({ v: 5, apiLog: [] }, st.state);
     synced = snap(S);
     if (Core.numberBookings(S)) save(); else saveLocal(); // bookings that arrived without a number get one
     return true;
@@ -266,13 +295,44 @@ const Store = (() => {
       const h = await api('GET', '/api/health');
       if (!h || h.app !== 'shavit-calendar') return false;
       remote = true;
-      if (h.empty) await api('POST', '/api/import', { state: S }); // first run: load the sample data into D1
+      ls.set(SEEN, '1');
+      ls.del(KEY);
+      if (h.empty && h.demo !== false) await api('POST', '/api/import', { state: S }); // first run in demo mode: load the sample data into D1
+      await sendPending();
       await refresh();
       return true;
-    } catch (e) { remote = false; return false; }
+    } catch (e) {
+      // This address has a server (it answered before, or it answers with an error now): never carry on
+      // with browser-only data as if nothing happened. Only the preview (no server at all) works offline.
+      if (remote || ls.get(SEEN) === '1' || (e.status && e.status !== 404)) down = e.message || 'אין חיבור לשרת';
+      remote = false;
+      return false;
+    }
+  }
+  // Changes that an earlier visit could not save (connection dropped, login expired) are sent first.
+  async function sendPending() {
+    let p = null;
+    try { p = JSON.parse(ls.get(PEND)); } catch (e) { p = null; }
+    if (!p || !p.changes) return;
+    if (Date.now() - p.at > 24 * 3600 * 1000) { ls.del(PEND); U.toast('שינוי ישן שלא נשמר (מלפני יותר מיממה) לא נשלח. כדאי לבדוק את ההזמנה האחרונה שעבדת עליה.', 'err'); return; }
+    try {
+      const r = await api('POST', '/api/sync', p.changes);
+      ls.del(PEND);
+      if (r && r.rejected && r.rejected.length) U.toast(`השרת לא שמר את ${r.rejected[0].guest || 'ההזמנה'}: ${r.rejected[0].error}`, 'err');
+      else U.toast('שינוי שלא נשמר קודם נשמר עכשיו בשרת', 'ok');
+    } catch (e) {
+      if (e.status && e.status < 500 && !e.login) { ls.del(PEND); U.toast('שינוי שלא נשמר קודם נדחה בשרת: ' + e.message, 'err'); } else throw e;
+    }
   }
   // Pull fresh data from the server (e.g. a booking that came from Booking.com).
-  async function pull() { if (!remote) return false; clearTimeout(pushTimer); pushing = pushing.then(push); await pushing; const before = JSON.stringify(snap(S)); await refresh(); return JSON.stringify(snap(S)) !== before; }
+  async function pull() {
+    if (!remote) return false;
+    clearTimeout(pushTimer); pushing = pushing.then(push); await pushing;
+    if (unsaved) return false; // never replace what is on screen while something here is still unsaved
+    const before = JSON.stringify(snap(S));
+    if (!(await refresh())) return false;
+    return JSON.stringify(snap(S)) !== before;
+  }
 
   /* ---------- prices, rules, occupancy, money: see core.js ---------- */
   const C = Core.make(() => S);
@@ -351,6 +411,6 @@ const Store = (() => {
     UNITS, WHOLE, SOURCES, addonLine, lineTotal, catalog, hasAddon, guest, findGuest, guestBookings, linkGuest, phoneKey, get state() { return S; }, save, saveLocal, reset,
     price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats, checkStay, quote, channelDay,
     freeze, nights, totals, plan, upsert, get, waLink, confirmText, waTexts, keep, remove, blank, active, covers, payUrl, group, cards, EXTRA, STATUSES: Core.STATUSES, ORIGINS: Core.ORIGINS,
-    connect, pull, api, get remote() { return remote; }, get channel() { return channel; }, get demo() { return demo; },
+    connect, pull, api, get remote() { return remote; }, get channel() { return channel; }, get demo() { return demo; }, get unsaved() { return unsaved; }, get down() { return down; }, get known() { return ls.get(SEEN) === '1'; }, forget() { ls.del(KEY); },
   };
 })();

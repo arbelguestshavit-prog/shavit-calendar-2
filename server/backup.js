@@ -9,7 +9,7 @@
    for someone logged in to the calendar ("download a backup" button). */
 
 export const TABLES = ['units', 'guests', 'bookings', 'rate_periods', 'day_prices', 'day_rules', 'day_notes', 'settings', 'payment_events', 'channel_events', 'api_log'];
-const SKIP_SETTINGS = new Set(['authFails']); // login counter, not business data
+const SKIP_SETTINGS = new Set(['authFails', 'rev']); // login counter, not business data
 
 export async function exportAll(db, now = new Date()) {
   const tables = {};
@@ -31,7 +31,7 @@ export async function restoreAll(db, backup) {
   for (const t of Object.keys(backup.tables)) if (!TABLES.includes(t)) throw new Error(`טבלה לא מוכרת בגיבוי: ${t}`);
   const st = [];
   // Delete children first (bookings point at units), insert parents first.
-  for (const t of [...TABLES].reverse()) st.push(db.prepare(t === 'settings' ? `DELETE FROM settings WHERE key <> 'authFails'` : `DELETE FROM ${t}`));
+  for (const t of [...TABLES].reverse()) st.push(db.prepare(t === 'settings' ? `DELETE FROM settings WHERE key NOT IN ('authFails', 'rev')` : `DELETE FROM ${t}`));
   for (const t of TABLES) {
     for (const row of backup.tables[t] || []) {
       if (t === 'settings' && SKIP_SETTINGS.has(row.key)) continue;
