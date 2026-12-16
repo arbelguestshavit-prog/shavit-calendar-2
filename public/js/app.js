@@ -60,9 +60,21 @@ const App = (() => {
     },
   };
 
+  // Backup box: is the nightly Google Drive copy on, and when was the last one.
+  function backupHtml(bk) {
+    const when = x => x ? new Date(x.at).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    if (!Store.remote) return '<p class="muted">תצוגה בלי שרת: אפשר להוריד את הנתונים שבדפדפן הזה לקובץ.</p>';
+    if (!bk) return '<p class="muted">מצב הגיבוי לא זמין כרגע.</p>';
+    return `<p>גיבוי לילי ל-Google Drive: ${bk.nightly ? '<b class="ok">פועל</b>' : '<b>כבוי</b> (יופעל כשיהיו נתונים אמיתיים)'}</p>
+      ${bk.lastDrive ? `<p class="muted">הגיבוי האחרון ל-Drive: ${when(bk.lastDrive)}</p>` : bk.nightly ? '<p class="msg err">עוד לא נשמר אף גיבוי ל-Drive.</p>' : ''}
+      ${bk.lastManual ? `<p class="muted">הורדה אחרונה למחשב: ${when(bk.lastManual)}</p>` : ''}`;
+  }
+
   async function mocksView(el) {
     if (Store.remote) { try { await Store.pull(); } catch (e) { /* show what we have */ } }
     const L = Store.state.apiLog;
+    let bk = null;
+    if (Store.remote) { try { bk = await Store.api('GET', '/api/backup/status'); } catch (e) { /* older server */ } }
     const parked = Store.state.bookings.filter(b => b.overbooked && !b.unit && b.status !== 'cancelled');
     el.innerHTML = `<div class="ph"><h1>חיבורים מדומים</h1>
       <p>כל קריאה ל-Beds24, Z-Credit, iCount ו-shavit-bot נרשמת כאן עם הבקשה והתשובה לדוגמה. שום קריאה לא יוצאת החוצה.</p>
@@ -77,6 +89,9 @@ const App = (() => {
           <p class="muted">בשרת זה רץ כל שעה. כאן רואים מה אמור לצאת עכשיו ואפשר לשלוח.</p>
           <div class="btns"><button data-act="remcheck">מה אמור לצאת עכשיו?</button><button class="ghost" data-act="remrun">שליחת התזכורות עכשיו</button></div>
           <div id="rem-out"></div></section>
+        <section class="ops"><h2>גיבוי</h2>
+          ${backupHtml(bk)}
+          <div class="btns">${Store.remote ? '<a class="btn" href="/api/backup/download" download>הורדת גיבוי למחשב</a>' : '<button data-act="backup-local">הורדת גיבוי למחשב</button>'}</div></section>
       </div>
       <h2 class="sub">יומן קריאות</h2>
       <div class="toolbar"><button class="ghost" data-act="clear">ניקוי היומן</button><button class="danger" data-act="reset">איפוס כל נתוני הדוגמה</button></div>
@@ -172,6 +187,12 @@ const App = (() => {
           const r = await Ops.reminders(false);
           box.innerHTML = r.due.length ? `<ul class="rems">${r.due.map(d => `<li><b>${U.esc(d.title)}</b> · <a href="#booking-${d.bookingId}">${U.esc(d.guest)}</a><p class="wa">${U.esc(d.text)}</p></li>`).join('')}</ul>` : '<p class="muted">אין כרגע תזכורות שמחכות לשליחה.</p>';
         } catch (err) { U.toast(err.message, 'err'); }
+        return;
+      }
+      if (a.dataset.act === 'backup-local') {
+        const blob = new Blob([JSON.stringify({ kind: 'shavit-calendar-browser-copy', createdAt: new Date().toISOString(), state: Store.state })], { type: 'application/json' });
+        const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `shavit-browser-copy-${U.today()}.json` });
+        link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 2000);
         return;
       }
       if (a.dataset.act === 'clear') dialog('ניקוי היומן', '<p>למחוק את כל רשימת הקריאות המדומות? זה לא משנה הזמנות, מחירים או מסמכים.</p>', [{ label: 'ניקוי היומן', cls: 'danger', fn: () => { Store.state.apiLog = []; Store.save(); route(); return true; } }]);
