@@ -28,11 +28,12 @@
       <a href="#guests">אורחים</a>
       <a href="#reports">דוחות</a>
       <a href="#wubook">וובוק (דמה)</a>
+      <a href="#agents">סוכנים ובוטים</a>
       <a href="#mocks">חיבורים מדומים <span id="mockcount" class="cnt"></span></a>
       <a id="logout" href="/logout" hidden title="יציאה מהיומן במכשיר הזה">יציאה</a>
     </nav>
   </div>
-  <p class="demo">מצב הדגמה: כל ההזמנות, האורחים והמחירים לדוגמה. בוקינג, סליקה, חשבוניות ווואטסאפ מדומים ולא מחוברים לשום מערכת אמיתית. <span id="mode" class="mode">הנתונים נשמרים בדפדפן הזה</span></p>
+  <p class="demo"><span id="demo-text">מצב הדגמה: כל ההזמנות, האורחים והמחירים לדוגמה. בוקינג, סליקה, חשבוניות ווואטסאפ מדומים ולא מחוברים לשום מערכת אמיתית.</span> <span id="mode" class="mode">הנתונים נשמרים בדפדפן הזה</span> <a id="chan" class="mode chan" href="#mocks" hidden></a></p>
 </header>
 <main>
   <section id="v-board" hidden></section>
@@ -43,6 +44,7 @@
   <section id="v-wubook" hidden></section>
   <section id="v-guests" hidden></section>
   <section id="v-reports" hidden></section>
+  <section id="v-agents" hidden></section>
   <section id="v-mocks" hidden></section>
 </main>
 <div id="toasts" aria-live="polite"></div>
@@ -62,6 +64,7 @@
 <script src="js/guests.js"></script>
 <script src="js/reports.js"></script>
 <script src="js/tasks.js"></script>
+<script src="js/agents.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

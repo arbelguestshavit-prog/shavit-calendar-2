@@ -193,6 +193,7 @@ const Store = (() => {
   }
 
   /* ---------- server mode ---------- */
+  let channel = { mode: 'mock', pending: 0, error: '' }; // the channel manager connection, as the server reports it
   let remote = false, synced = null, pushTimer = null, pushing = Promise.resolve();
   async function api(method, url, body) {
     const r = await fetch(url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -230,6 +231,8 @@ const Store = (() => {
       const r = await api('POST', '/api/sync', c);
       synced = now;
       if (r && r.warnings && r.warnings.length) U.toast(r.warnings[0], '');
+      // Saved here, but Beds24 did not take the update: the server keeps it and sends it again by itself.
+      if (r && r.channel) { const was = channel.pending; channel = Object.assign({}, channel, r.channel); if (r.channel.pending && !was) U.toast('נשמר ביומן. העדכון ל-Beds24 לא עבר עכשיו, והוא יישלח שוב אוטומטית', 'err'); }
       // The server refused only the bad bookings and saved everything else.
       if (r && r.rejected && r.rejected.length) { U.toast(`השרת לא שמר את ${r.rejected[0].guest || 'ההזמנה'}: ${r.rejected[0].error}`, 'err'); resync = true; }
       if (r && r.adjusted && r.adjusted.length) { U.toast('הזמנה מהערוץ נכנסה על יחידה תפוסה ומחכה בחניה', 'err'); resync = true; }
@@ -246,6 +249,7 @@ const Store = (() => {
   async function refresh() {
     const st = await api('GET', '/api/state');
     S = Object.assign({ v: 5, apiLog: [] }, st.state);
+    if (st.channel) channel = st.channel;
     synced = snap(S);
     if (Core.numberBookings(S)) save(); else saveLocal(); // bookings that arrived without a number get one
     return true;
@@ -341,6 +345,6 @@ const Store = (() => {
     UNITS, WHOLE, SOURCES, addonLine, lineTotal, catalog, hasAddon, guest, findGuest, guestBookings, linkGuest, phoneKey, get state() { return S; }, save, saveLocal, reset,
     price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats, checkStay, quote, channelDay,
     freeze, nights, totals, plan, upsert, get, waLink, confirmText, waTexts, keep, remove, blank, active, covers, payUrl, group, cards, EXTRA, STATUSES: Core.STATUSES, ORIGINS: Core.ORIGINS,
-    connect, pull, api, get remote() { return remote; },
+    connect, pull, api, get remote() { return remote; }, get channel() { return channel; },
   };
 })();

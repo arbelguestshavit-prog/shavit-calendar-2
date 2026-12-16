@@ -49,9 +49,29 @@ const Prices = (() => {
     return n;
   }
 
-  async function saveAll() {
+  // A price far from the current one is usually a typing mistake (9500 instead of 950), and it
+  // would go straight to the channel manager: ask before saving.
+  function oddPrices() {
+    const odd = [];
+    for (const k of Object.keys(V.pending)) {
+      const [f, plan, u, d] = k.split('|');
+      if (f !== 'price') continue;
+      const now = Store.price(plan, +u, d), val = +V.pending[k];
+      if ((now > 0 && (val > now * 3 || val < now / 3)) || (+u !== 0 && val > 20000)) odd.push({ plan, u: +u, d, now, val });
+    }
+    return odd;
+  }
+  async function saveAll(sure) {
     const keys = Object.keys(V.pending);
     if (!keys.length) { U.toast('אין שינויים לשמירה'); return; }
+    const odd = sure ? [] : oddPrices();
+    if (odd.length) {
+      App.dialog('מחיר חריג, לבדוק לפני השמירה', `<p>${odd.length === 1 ? 'המחיר הזה שונה מאוד מהמחיר הנוכחי' : `${odd.length} מחירים שונים מאוד מהמחיר הנוכחי`}. אולי טעות הקלדה?</p>
+        <ul>${odd.slice(0, 8).map(o => `<li>${o.u ? 'יחידה ' + o.u : 'כל המתחם'} · ${U.dayLabel(o.d)} · מחיר ${PLAN[o.plan]}: <b>${U.money(o.val)}</b> במקום ${U.money(o.now)}</li>`).join('')}${odd.length > 8 ? `<li>ועוד ${odd.length - 8}</li>` : ''}</ul>
+        <p class="muted">אחרי השמירה המחיר נשלח גם לבוקינג. אפשר לסגור ולתקן, או לשמור כך.</p>`,
+        [{ label: 'המחירים נכונים, לשמור', cls: 'danger', fn: () => { saveAll(true); return true; } }]);
+      return;
+    }
     const S = Store.state;
     const touched = new Map();
     for (const k of keys) {
@@ -350,7 +370,8 @@ const Prices = (() => {
       if (!td) return;
       const u = +td.dataset.u, d = td.dataset.d;
       if (e.target.matches('.pr')) {
-        const v = +String(e.target.value).replace(/[^\d.]/g, '');
+        const txt = String(e.target.value).replace(/[₪,\s]/g, '');
+        const v = /^\d+(\.\d+)?$/.test(txt) ? +txt : 0; // a minus sign or letters make the price invalid, instead of being dropped silently
         if (!v) { U.toast('מחיר לא תקין', 'err'); render(); return; }
         set('price', V.plan, u, d, v);
       } else if (e.target.matches('.clc')) set('closed', '*', u, d, e.target.checked);

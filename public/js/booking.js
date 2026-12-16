@@ -284,7 +284,7 @@ const Booking = (() => {
     root.querySelector('#mbar').innerHTML = `<span>${isBlock ? 'חסימה' : others.length ? `כל ההזמנה (${others.length + 1} יחידות) <b>${U.money(gt.total)}</b> · יתרה ${U.money(gt.balance)}` : `סה״כ <b>${U.money(t.total)}</b> · יתרה ${U.money(t.balance)}`}</span><button class="save" data-a="save">${b.isNew ? 'יצירה' : 'שמירה'}</button>`;
     root.querySelector('#sum-box').innerHTML = isBlock ? `
       <h2>חסימה</h2><p>${b.unit ? 'יחידה ' + b.unit : ''}<br>${U.dayLabel(b.from)} עד ${U.dayLabel(b.to)}</p>
-      <div class="acts"><button class="save" data-a="save">שמירה</button>${b.isNew ? '' : (b.status === 'cancelled' ? '<button class="ghost" data-a="restore">שחזור החסימה</button>' : '<button class="danger" data-a="delete">ביטול החסימה</button>')}<button class="ghost" data-a="back">ביטול</button></div>` : `
+      <div class="acts"><button class="save" data-a="save">שמירה</button>${b.isNew ? '' : (b.status === 'cancelled' ? '<button class="ghost" data-a="restore">שחזור החסימה</button>' : '<button class="danger" data-a="delete">ביטול החסימה</button>')}<button class="ghost" data-a="back">חזרה בלי לשמור</button></div>` : `
       <h2>סיכום ההזמנה</h2>
       <p class="sumhead">${U.esc(b.guest.name || 'אורח חדש')}${b.unit ? ` · יחידה ${b.unit}` : ''}<br><small>${U.dayLabel(b.from)} ${U.esc(b.checkinTime || '')} עד ${U.dayLabel(b.to)} ${U.esc(b.checkoutTime || '')} · ${+b.adults || 0} מבוגרים${+b.children ? `, ${+b.children} ילדים` : ''}${+b.infants ? `, ${+b.infants} תינוקות` : ''}</small></p>
       ${priceRows(b, t)}
@@ -631,6 +631,14 @@ const Booking = (() => {
       return;
     }
     delete b._ruleOk;
+    // A unit saved with no guests gives a wrong head count on the board: ask once.
+    const noGuests = b.kind === 'stay' && b.status !== 'cancelled' ? [b, ...G.filter(d => Store.active(d))].map((x, i) => [(+x.adults || 0) + (+x.children || 0), i === 0 ? (x.unit ? 'יחידה ' + x.unit : 'יחידה 1 בהזמנה') : (x.unit ? 'יחידה ' + x.unit : `יחידה ${i + 1} בהזמנה`)]).filter(x => !x[0]).map(x => x[1]) : [];
+    if (noGuests.length && !b._gOk) {
+      App.dialog('חסר מספר אורחים', `<p>${noGuests.length === 1 ? `ב${noGuests[0]} לא הוזן מספר אורחים.` : `ב-${noGuests.length} יחידות לא הוזן מספר אורחים: ${noGuests.join(', ')}.`}</p><p>מספר האנשים במתחם בלוח התפוסה יהיה חסר עד שתעדכנו. אפשר לסגור, למלא ולשמור, או לשמור כך.</p>`,
+        [{ label: 'לשמור בלי מספר אורחים', cls: 'danger', fn: () => { b._gOk = true; save(after); return true; } }]);
+      return;
+    }
+    delete b._gOk;
     const gm = matchGuest();
     if (gm && gm.blacklist && b.isNew && !b._blOk) {
       App.dialog('האורח ברשימה השחורה', `<p class="msg err big">${U.esc(gm.name)} ברשימה השחורה${gm.blReason ? ': ' + U.esc(gm.blReason) : ''}</p><p>ליצור את ההזמנה בכל זאת?</p>`,
@@ -678,13 +686,21 @@ const Booking = (() => {
   }
 
   // Cancel / restore act on the saved booking only. Edits typed in the form and not saved are not written.
-  async function setStatus(st) {
+  async function setStatus(st, alsoLinked = []) {
     const b = Store.get(F.id); if (!b) return;
+    // Cancelling the whole order: the other units go first, each like its own cancellation.
+    for (const x of alsoLinked) {
+      const o = Store.get(x.id); if (!o || !Store.active(o)) continue;
+      o.status = st; (o.log = o.log || []).push({ at: U.now(), text: 'ההזמנה בוטלה (יחד עם שאר היחידות בהזמנה)' });
+      Store.upsert(o);
+      if (o.source === 'booking') Mock.beds24.updateBooking(o);
+      else if (o.unit) Mock.beds24.pushCalendar(U.range(o.from, U.diff(o.from, o.to)).map(d => ({ unit: +o.unit, date: d, numAvail: 1 })));
+    }
     if (st === 'confirmed' && b.unit && Store.conflicts(+b.unit, b.from, b.to, b.id).length) return U.toast('היחידה כבר תפוסה, אי אפשר לשחזר כך. שנו יחידה או תאריכים, בחרו סטטוס ״מאושרת״ ושמרו', 'err');
     const hadEdits = sig() !== snap;
     b.status = st; (b.log = b.log || []).push({ at: U.now(), text: (b.kind === 'block' ? 'החסימה ' : 'ההזמנה ') + (st === 'cancelled' ? 'בוטלה' : 'שוחזרה') });
     Store.upsert(b); leave('board');
-    U.toast((b.kind === 'block' ? (st === 'cancelled' ? 'החסימה בוטלה והיחידה נפתחה למכירה' : 'החסימה שוחזרה') : st === 'cancelled' ? 'ההזמנה בוטלה והיחידה התפנתה' : 'ההזמנה שוחזרה') + (hadEdits ? '. שינויים אחרים בטופס לא נשמרו' : ''), 'ok');
+    U.toast((b.kind === 'block' ? (st === 'cancelled' ? 'החסימה בוטלה והיחידה נפתחה למכירה' : 'החסימה שוחזרה') : st === 'cancelled' ? (alsoLinked.length ? `ההזמנה בוטלה, ${alsoLinked.length + 1} יחידות התפנו` : 'ההזמנה בוטלה והיחידה התפנתה') : 'ההזמנה שוחזרה') + (hadEdits ? '. שינויים אחרים בטופס לא נשמרו' : ''), 'ok');
     if (b.source === 'booking') Mock.beds24.updateBooking(b);
     else if (b.unit) Mock.beds24.pushCalendar(U.range(b.from, U.diff(b.from, b.to)).map(d => ({ unit: +b.unit, date: d, numAvail: st === 'cancelled' ? 1 : 0 })));
   }
@@ -788,7 +804,15 @@ const Booking = (() => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.a === 'save') save();
       else if (b.dataset.a === 'back') leave('board');
-      else if (b.dataset.a === 'cancel') App.dialog('ביטול ההזמנה', `<p>לבטל את ההזמנה של <b>${U.esc(F.guest.name)}</b> (${U.dm(F.from)}–${U.dm(F.to)})? היחידה תתפנה למכירה. ההזמנה לא נמחקת, ואפשר לשחזר אותה.</p>`, [{ label: 'ביטול ההזמנה', cls: 'danger', fn: () => { setStatus('cancelled'); return true; } }]);
+      else if (b.dataset.a === 'cancel') {
+        // The saved booking is what gets cancelled, so the saved name and dates are shown (not unsaved typing).
+        const sv = Store.get(F.id) || F;
+        const linked = sv.groupId ? Store.state.bookings.filter(x => x.groupId === sv.groupId && x.id !== sv.id && Store.active(x)) : [];
+        const one = { label: linked.length ? `רק ${sv.unit ? 'יחידה ' + sv.unit : 'היחידה הזאת'}` : 'ביטול ההזמנה', cls: 'danger', fn: () => { setStatus('cancelled'); return true; } };
+        const all = { label: `ביטול כל ${linked.length + 1} היחידות`, cls: 'danger', fn: () => { setStatus('cancelled', linked); return true; } };
+        App.dialog('ביטול ההזמנה', `<p>לבטל את ההזמנה של <b>${U.esc(sv.guest.name)}</b> (${U.dm(sv.from)}–${U.dm(sv.to)})? היחידה תתפנה למכירה. ההזמנה לא נמחקת, ואפשר לשחזר אותה.</p>
+          ${linked.length ? `<p class="msg warn">בהזמנה הזאת יש עוד ${linked.length === 1 ? 'יחידה אחת' : linked.length + ' יחידות'}: ${linked.map(x => `${x.unit ? 'יחידה ' + x.unit : 'בחניה'} (${U.dm(x.from)}–${U.dm(x.to)})`).join(', ')}. מה לבטל?</p>` : ''}`, linked.length ? [all, one] : [one]);
+      }
       else if (b.dataset.a === 'restore') setStatus('confirmed');
       // Nothing is ever deleted: a block is cancelled (after asking), stays in the data and can be restored.
       else if (b.dataset.a === 'delete') App.dialog('ביטול החסימה', `<p>לבטל את החסימה${F.unit ? ` של יחידה ${F.unit}` : ''} (${U.dm(F.from)}–${U.dm(F.to)})? היחידה תיפתח למכירה. החסימה לא נמחקת, ואפשר לשחזר אותה מרשימת ההזמנות בדוחות.</p>`, [{ label: 'ביטול החסימה', cls: 'danger', fn: () => { setStatus('cancelled'); return true; } }]);
