@@ -40,6 +40,15 @@
 - כל זה רץ רק כשמכשיר כלשהו פותח את היומן (אין עדיין תזמון בשרת). תזמון אמיתי: להפעיל את ה-Worker שב-`cron/` שיקרא ל-`GET /api/state` או ל-`POST /api/channel/pull`.
 - כתובות: `POST /api/channel/retry`, `POST /api/channel/pull`, ומצב החיבור ב-`GET /api/health` (שדה `channel`).
 
+## כניסה עם שם משתמש וסיסמה
+כל האתר (המסכים, הקבצים והנתונים) נעול. בלי כניסה רואים רק את דף הכניסה.
+- שם המשתמש והסיסמה נשמרים רק ב-Cloudflare כערכים מוצפנים: `APP_USER` ו-`APP_PASSWORD` (Settings > Variables and Secrets, סוג Secret). אחרי הוספה או שינוי צריך פריסה חדשה.
+- אם הם לא הוגדרו, האתר סגור לגמרי (לא נפתח מעצמו).
+- אחרי כניסה המכשיר זוכר 30 יום. החלפת סיסמה מנתקת את כל המכשירים. כפתור "יציאה" בתפריט.
+- 8 סיסמאות שגויות מאותה כתובת ב-15 דקות: צריך לחכות רבע שעה.
+- פתוחים בלי כניסה (לאורחים ולשירותים חיצוניים, לכל אחד הגנה משלו): לינק התשלום `/pay/<token>`, `/api/pay/callback/*` (סוד), `/api/channel/beds24/webhook` (התוכן לא נאמן, נשלף מחדש), `/api/reminders/run` עם הכותרת `x-shavit-secret`.
+- הקוד: `server/auth.js`, `functions/_middleware.js`, בדיקות `tests/login.test.mjs`.
+
 ## איך מריצים על המחשב
 צריך Node.js 22 ומעלה.
 ```
@@ -65,6 +74,7 @@ npm run test:e2e     # בדיקה בדפדפן (צריך Playwright)
 - `public/` – static screens (plain JS, no build). `js/core.js` = shared domain logic (prices, rate periods, rules, availability, totals, `checkStay`, `quote`, Beds24 mapping, channel import, reminder schedule), used by both the browser and the server. `js/providers.js` = the mock integration layer (request/response shapes), also shared. `js/data.js` = the screens' store: localStorage in preview mode; in server mode it diffs state and POSTs changes to `/api/sync`.
 - `server/app.js` – the single request handler (`/api/*`, `/pay/*`); `server/db.js` – D1 reads/writes; `functions/` – Pages Functions entry points; `migrations/` – D1 schema; `server/sqlite-d1.js` + `server/dev.mjs` – a D1 stand-in on `node:sqlite` for tests and a wrangler-free runner.
 - API: `GET /api/health`, `GET /api/state`, `POST /api/import` (first run / demo reset), `POST /api/sync`, `GET /api/bookings?from&to`, `GET /api/bookings/:id`, `GET|POST /api/quote`, `POST /api/mock/{zcredit|icount|whatsapp}/:fn`, `POST /api/pay/callback/zcredit` (secret), `GET /pay/:token?k=deposit|balance|guarantee`, `POST /api/channel/beds24/webhook` (mock: secret; real mode: no secret, the booking is re-fetched from Beds24 by id), `POST /api/channel/{simulate|pull|full-sync}`, `GET /api/channel/beds24/status` (read-only connection check), `GET /api/channel/events`, `GET /api/reminders`, `POST /api/reminders/run`.
+- Sales channel (`source`, shown as "ערוץ מכירה"): `booking` | `bot` | `phone` | `returning` (אורח חוזר) | `friend` (המלצה מחבר) | `facebook` (פייסבוק), listed in `ShavitCore.SOURCES`. shavit-bot sets it when it saves a booking through `/api/sync`; an unknown code is saved as `phone`. Only `booking` uses the Booking.com price list, every other channel uses the direct prices. Reports count revenue and nights per channel.
 - Integration shapes follow the providers' public docs as understood (Beds24 API v2, Z-Credit WebCheckout, iCount API v3, WhatsApp Cloud API via 360dialog) and must be re-verified before any real connection. With a real Z-Credit callback the server must also confirm the transaction with Z-Credit before trusting it.
 
 ## Several units in one order (inline)
