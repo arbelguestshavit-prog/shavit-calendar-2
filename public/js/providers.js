@@ -42,7 +42,7 @@
         }));
       },
       buildBooking(b) {
-        return [{ id: b.beds24Id ? +b.beds24Id : b.extRef ? +String(b.extRef).replace(/\D/g, '') : undefined, roomId: b.unit ? C().beds24.roomId(b.unit, settings()) : null, arrival: b.from, departure: b.to, numAdult: +b.adults, numChild: +b.children, status: b.status === 'cancelled' ? 'cancelled' : 'confirmed' }];
+        return [{ id: b.beds24Id ? +b.beds24Id : b.extRef ? +String(b.extRef).replace(/\D/g, '') : undefined, roomId: b.whole ? C().beds24.roomId(0, settings()) : b.unit ? C().beds24.roomId(b.unit, settings()) : null, arrival: b.from, departure: b.to, numAdult: +b.adults, numChild: +b.children, status: b.status === 'cancelled' ? 'cancelled' : 'confirmed' }];
       },
       pushCalendar(changes) {
         const body = beds24.buildCalendar(changes);
