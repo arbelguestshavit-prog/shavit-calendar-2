@@ -1,6 +1,5 @@
-# Timer for the calendar's phone alerts (every 5 minutes). Deploy only after approval:
-#   cd cron && wrangler deploy   (and: wrangler secret put CRON_SECRET)
-# The same CRON_SECRET must be set as a secret of the Pages project "shavit-calendar".
+# Timer for the calendar's phone alerts (every 5 minutes). Runs the calendar's own code on the
+# same D1 database, so no secret is needed. Deploy: cd cron && npx wrangler deploy
 name = "shavit-reminders-cron"
 main = "worker.js"
 compatibility_date = "2026-12-01"
@@ -8,5 +7,10 @@ compatibility_date = "2026-12-01"
 [triggers]
 crons = ["*/5 * * * *"]
 
+[[d1_databases]]
+binding = "DB"
+database_name = "shavit"
+database_id = "bc94b699-7c20-4597-aaee-d64e22b047bd"
+
 [vars]
-CALENDAR_URL = "https://shavit-calendar.pages.dev"
+INTEGRATIONS = "mock"
