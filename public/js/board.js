@@ -6,7 +6,8 @@ const Board = (() => {
 
   const label = b => b.kind === 'block' ? U.esc(b.guest.name || 'חסום') :
     `${U.esc(b.guest.name || 'ללא שם')} · ${+b.children ? `${+b.adults}+${+b.children}` : +b.adults}`;
-  const icon = b => b.kind === 'block' ? '' : `<i class="src s-${b.source}" title="${Store.SOURCES[b.source].label}">${Store.SOURCES[b.source].icon}</i>`;
+  const SRC1 = b => Store.SOURCES[ShavitCore.sourceOf(b)];
+  const icon = b => b.kind === 'block' ? '' : `<i class="src s-${ShavitCore.sourceOf(b)}" title="${SRC1(b).label}">${SRC1(b).icon}</i>`;
 
   function bars(unit, days) {
     const first = days[0], n = days.length;
@@ -93,7 +94,7 @@ const Board = (() => {
     return `<section class="card recent"><h2>הזמנות אחרונות</h2>
       <div class="scroll"><table class="rtab stack"><thead><tr><th>מספר</th><th>התקבלה</th><th>שם</th><th>יחידה</th><th>תאריכים</th><th>מקור</th><th>סטטוס</th><th>סה״כ</th><th>יתרה</th></tr></thead><tbody>
       ${all.slice(0, recentN).map(b => { const t = Store.totals(b); return `<tr><td><a href="#booking-${b.id}"><b>${b.num || ''}</b></a></td><td>${when(b.createdAt)}</td><td><a href="#booking-${b.id}">${U.esc(b.guest.name || 'ללא שם')}</a></td>
-        <td>${b.kind === 'meal' ? 'בלי לינה' : b.unit ? 'יחידה ' + b.unit : 'חניה'}</td><td>${U.dm(b.from)}–${U.dm(b.to)}</td><td>${U.esc(Store.SOURCES[b.source].label)}</td>
+        <td>${b.kind === 'meal' ? 'בלי לינה' : b.unit ? 'יחידה ' + b.unit : 'חניה'}</td><td>${U.dm(b.from)}–${U.dm(b.to)}</td><td>${U.esc(SRC1(b).label)}</td>
         <td><span class="stp st-${b.status}">${U.esc(ST[b.status] || b.status)}</span></td><td>${U.money(t.total)}</td><td>${U.money(t.balance)}</td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">עוד אין הזמנות</td></tr>'}
       </tbody></table></div>
       ${all.length > recentN ? `<p class="more"><button class="ghost" data-recent="1">הצגת עוד 10</button><a href="#reports">לרשימה המלאה, עם ייצוא והדפסה</a></p>` : ''}</section>`;
@@ -271,7 +272,7 @@ const Board = (() => {
         <dt>יחידה</dt><dd>${b.unit ? 'יחידה ' + b.unit : 'בחניה'}${grp.length ? ` <small>+ ${grp.map(x => x.unit ? 'יחידה ' + x.unit : 'חניה').join(', ')} באותה הזמנה</small>` : ''}</dd>
         <dt>תאריכים</dt><dd>${U.dayLabel(b.from)} ${U.esc(b.checkinTime || '')} עד ${U.dayLabel(b.to)} ${U.esc(b.checkoutTime || '')}</dd>
         <dt>אורחים</dt><dd>${+b.adults || 0} מבוגרים${+b.children ? `, ${+b.children} ילדים` : ''}${+b.infants ? `, ${+b.infants} תינוקות` : ''}</dd>
-        <dt>מקור</dt><dd>${U.esc(Store.SOURCES[b.source].label)}${b.origin && b.origin !== Store.SOURCES[b.source].label ? ' · ' + U.esc(b.origin) : ''}</dd>
+        <dt>ערוץ מכירה</dt><dd>${U.esc(SRC1(b).label)}${b.origin && b.origin !== SRC1(b).label ? ' · ' + U.esc(b.origin) : ''}</dd>
         <dt>כסף</dt><dd>${b.kind === 'stay' && !b.unit && b.priceOverride == null ? '<small>בלי יחידה עדיין אין מחיר לינה</small> · ' : ''}סה״כ ${U.money(t.total)} · שולם ${U.money(t.paid)} · <b>יתרה ${U.money(t.balance)}</b></dd>
         ${b.notes ? `<dt>הערות</dt><dd>${U.esc(b.notes)}</dd>` : ''}
       </dl>

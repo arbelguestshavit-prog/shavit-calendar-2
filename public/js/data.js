@@ -13,11 +13,7 @@ const Store = (() => {
   const UNITS = Core.UNITS;
   const WHOLE = { id: 0, name: 'כל המתחם', type: 'נסגר כשיש הזמנה ביחידה' };
 
-  const SOURCES = {
-    booking: { label: 'בוקינג', icon: 'B' },
-    bot: { label: 'בוט וואטסאפ', icon: 'W' },
-    phone: { label: 'טלפון או ידני', icon: 'ט' },
-  };
+  const SOURCES = Core.SOURCES;
   // Default add-on catalog. mode "person": price per adult / child (x days);
   // mode "item": fixed price x quantity. Editable in the add-ons manager.
   const DEFAULT_ADDONS = [
@@ -145,6 +141,8 @@ const Store = (() => {
       if (b.kind === 'block') { b.origin = ''; continue; }
       k++;
       if (!b.origin) b.origin = b.source === 'phone' && k % 4 === 0 ? ['אורח חוזר', 'המלצה', 'אתר הבית', 'פייסבוק'][k % 16 / 4 | 0] : ORIGIN_OF[b.source];
+      // Sample: some direct bookings came through the newer sales channels.
+      if (b.source === 'phone' && !b.groupId) b.source = { 'אורח חוזר': 'returning', 'המלצה': 'friend', 'פייסבוק': 'facebook' }[b.origin] || 'phone';
       if (/^[A-Za-z]/.test(b.guest.name)) { b.lang = ['en', 'en', 'ru'][k % 3]; b.vatExempt = k % 2 === 0; }
       if (b.status === 'cancelled') continue;
       if (b.to <= t) b.status = 'checkedout';

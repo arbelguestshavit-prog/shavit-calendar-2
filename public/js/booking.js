@@ -101,7 +101,7 @@ const Booking = (() => {
             <div class="fgrid">
               <label>סוג<select data-k="kind" data-re="1">${opt(KIND, b.kind)}</select></label>
               ${isBlock ? '' : `<label>סטטוס<select data-k="status" data-re="1">${opt(STATUS, b.status)}</select></label>
-              <label>ערוץ מכירה (קובע מחירון)<select data-k="source" data-re="1">${opt(SRC, b.source)}</select></label>`}
+              <label>ערוץ מכירה<select data-k="source" data-re="1">${opt(SRC, b.source)}</select></label>`}
               ${b.kind === 'meal' ? '' : `<label>יחידה<select data-k="unit" data-num="1" data-re="1">${unitOpts}</select></label>`}
               <label>${b.kind === 'meal' ? 'תאריך' : 'כניסה'}<input type="date" data-k="from" data-re="1" value="${b.from}"></label>
               ${b.kind === 'meal' ? '' : `${isBlock ? '' : `<label>שעת כניסה<input type="time" data-k="checkinTime" value="${U.esc(b.checkinTime || '15:00')}"></label>`}
