@@ -2,6 +2,7 @@
    Functions (functions/) or by the local node runner (server/dev.mjs).
    All outside services go through providers.js, which is MOCK ONLY until the
    manager approves real connections. */
+import { exportAll, restoreAll, noteDownload, fileName as backupFileName } from './backup.js';
 import '../public/js/core.js';
 import '../public/js/providers.js';
 import { loadState, isEmpty, importStatements, W } from './db.js';
@@ -341,6 +342,24 @@ export async function handle(request, env, ctx) {
       return json({ ok: true, step: b.step, rows: stm.length });
     }
     if (path === '/api/sync' && method === 'POST') return json(await sync(db, env, await body(request), origin));
+
+    // Backup: the whole database as one JSON file (nightly copy to Google Drive, or by hand).
+    if (path === '/api/backup/download' && method === 'GET') {
+      const byDrive = !!(env.BACKUP_TOKEN && request.headers.get('x-shavit-backup') === env.BACKUP_TOKEN);
+      const data = await exportAll(db);
+      await noteDownload(db, byDrive ? 'drive' : 'manual');
+      return new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="${backupFileName()}"`, 'cache-control': 'no-store' } });
+    }
+    if (path === '/api/backup/status' && method === 'GET') {
+      const r = await db.prepare('SELECT value FROM settings WHERE key = ?').bind('backupLog').first();
+      const log = r ? JSON.parse(r.value) : [];
+      return json({ nightly: !!env.BACKUP_TOKEN, lastDrive: log.find(x => x.by === 'drive') || null, lastManual: log.find(x => x.by === 'manual') || null });
+    }
+    if (path === '/api/backup/restore' && method === 'POST') {
+      const b = await body(request);
+      if (b.confirm !== 'שחזור') throw new HttpError(400, 'צריך לאשר את השחזור');
+      try { return json(await restoreAll(db, b.backup)); } catch (e) { throw new HttpError(400, e.message); }
+    }
 
     // Bookings, read-only views (for shavit-bot and checks).
     if (path === '/api/bookings' && method === 'GET') {
