@@ -299,6 +299,20 @@ const Store = (() => {
     return n ? `https://wa.me/${n}${text ? '?text=' + encodeURIComponent(text) : ''}` : '';
   }
   const confirmText = b => { const m = Core.messages(b, totals(b), payUrl(b), hasAddon(b, 'breakfast')).find(x => x.k === 'confirm'); return m ? m.text : ''; };
+  // Ready texts for the owner's own WhatsApp buttons on a booking (click to chat, sent by hand).
+  // invoice: the newest document issued for the booking; empty when none was issued yet.
+  function waTexts(b) {
+    const t = totals(b), full = ((b.guest && b.guest.name) || '').trim();
+    const name = /^(משפחת|משפחות|מר|גב׳|ד״ר)\s/.test(full) ? full : full.split(' ')[0] || '';
+    const hi = name ? `שלום ${name}, ` : 'שלום, ';
+    const inv = (b.invoices || []).filter(i => i && i.url).slice(-1)[0];
+    const amount = t.depositDue > 0 ? t.depositDue : t.balance;
+    return {
+      invoice: inv ? `${hi}החשבונית שלך מצימרים שביט מוכנה (מספר ${inv.docnum}).\nהנה החשבונית: ${inv.url}\nתודה!` : '',
+      pay: `${hi}הלינק שלך לתשלום באשראי מוכן.${amount > 0 ? `\nסכום לתשלום: ${Core.dates.money(amount)}.` : ''}\nלתשלום מאובטח: ${payUrl(b, 'deposit')}\nתודה, צימרים שביט`,
+      guarantee: `${hi}הלינק שלך לאשראי לביטחון מוכן.\nזה רק לביטחון, הכסף לא נלקח ולא יבוצע חיוב.\nלהזנת הכרטיס בצורה מאובטחת: ${payUrl(b, 'guarantee')}\nתודה, צימרים שביט`,
+    };
+  }
   // A screen may hold a booking object while fresh data replaces the whole state (server pull).
   // Before saving, put that object back in the state so its changes are not lost.
   function keep(b) { if (!b || !b.id) return b; const i = S.bookings.findIndex(x => x.id === b.id); if (i >= 0 && S.bookings[i] !== b) S.bookings[i] = b; return b; }
@@ -324,7 +338,7 @@ const Store = (() => {
   return {
     UNITS, WHOLE, SOURCES, addonLine, lineTotal, catalog, hasAddon, guest, findGuest, guestBookings, linkGuest, phoneKey, get state() { return S; }, save, saveLocal, reset,
     price, basePrice, extra, rule, period, avail, occupant, conflicts, dayStats, checkStay, quote, channelDay,
-    freeze, nights, totals, plan, upsert, get, waLink, confirmText, keep, remove, blank, active, covers, payUrl, group, cards, EXTRA, STATUSES: Core.STATUSES, ORIGINS: Core.ORIGINS,
+    freeze, nights, totals, plan, upsert, get, waLink, confirmText, waTexts, keep, remove, blank, active, covers, payUrl, group, cards, EXTRA, STATUSES: Core.STATUSES, ORIGINS: Core.ORIGINS,
     connect, pull, api, get remote() { return remote; },
   };
 })();
