@@ -198,6 +198,8 @@ const Store = (() => {
     const r = await fetch(url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
     let data = null;
     try { data = await r.json(); } catch (e) { /* not json */ }
+    // The login expired (or was never made): back to the login page instead of showing sample data.
+    if (r.status === 401 && data && data.login && typeof location !== 'undefined') { location.href = '/login'; throw new Error('צריך להתחבר מחדש'); }
     if (!r.ok) { const err = new Error((data && data.error) || `שגיאת שרת ${r.status}`); err.status = r.status; err.data = data; throw err; }
     return data;
   }

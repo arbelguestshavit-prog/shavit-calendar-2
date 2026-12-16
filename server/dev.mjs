@@ -8,6 +8,7 @@ import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openD1 } from './sqlite-d1.js';
 import { handle } from './app.js';
+import { gate } from './auth.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' };
@@ -19,10 +20,19 @@ export async function start({ port = 8788, file, env = {} } = {}) {
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, `http://${req.headers.host}`);
-      if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/pay/')) {
+      // Same login lock as the live site, only when a user name and password are given
+      // (APP_USER / APP_PASSWORD in env), so the existing tests keep running without it.
+      if (ENV.APP_USER || ENV.APP_PASSWORD) {
         const chunks = [];
         for await (const c of req) chunks.push(c);
-        const r = await handle(new Request(url, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks) }), ENV, { waitUntil() {} });
+        req.bodyBuf = Buffer.concat(chunks);
+        const g = await gate(new Request(url, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : req.bodyBuf }), ENV);
+        if (g) { res.writeHead(g.status, Object.fromEntries(g.headers)); res.end(Buffer.from(await g.arrayBuffer())); return; }
+      }
+      if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/pay/')) {
+        let buf = req.bodyBuf;
+        if (!buf) { const chunks = []; for await (const c of req) chunks.push(c); buf = Buffer.concat(chunks); }
+        const r = await handle(new Request(url, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : buf }), ENV, { waitUntil() {} });
         res.writeHead(r.status, Object.fromEntries(r.headers));
         res.end(Buffer.from(await r.arrayBuffer()));
         return;

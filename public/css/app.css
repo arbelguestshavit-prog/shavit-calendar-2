@@ -32,6 +32,8 @@ code{overflow-wrap:anywhere}
 .tabs a{flex:none;padding:10px 14px;border-radius:8px;color:var(--ink);text-decoration:none;font-weight:500;min-height:44px;display:flex;align-items:center;gap:6px}
 .tabs a:hover{background:var(--head)}
 .tabs a.on{background:var(--prisoft);color:var(--pri);font-weight:700}
+.tabs a[hidden]{display:none}
+#logout{color:var(--muted,#667)}
 .cnt{background:var(--pri);color:#fff;border-radius:99px;font-size:12px;padding:0 7px;line-height:20px}
 .cnt:empty{display:none}
 .demo{margin:0;padding:5px 16px;background:var(--chg);font-size:13px;text-align:center}
