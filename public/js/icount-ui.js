@@ -61,6 +61,7 @@ const IcountUI = (() => {
   }
 
   async function action(a, root, b, rerender) {
+    if (Mock.off) { U.toast('iCount עוד לא מחובר באמת. הפעולה לא בוצעה ושום דבר לא נרשם.', 'err'); return; }
     const v = sel => root.querySelector(sel) && root.querySelector(sel).value;
     if (a === 'client') { const r = IC.createOrUpdateClient(b); Store.keep(b); Store.save(); rerender(); U.toast(`לקוח דמה ${r.client_id} ${r.new_client ? 'נוצר' : 'עודכן'}`, 'ok'); return; }
     if (a === 'link') {

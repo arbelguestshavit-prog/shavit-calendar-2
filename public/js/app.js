@@ -109,6 +109,7 @@ const App = (() => {
   }
 
   function route() {
+    if (blocked) return;
     // Fresh data that arrives a moment later re-draws the screen in place: no jump to the top,
     // and an open booking form is left alone (it would lose what was typed or preset).
     if (Store.remote && !route.busy) { route.busy = true; Store.pull().then(ch => { route.busy = false; if (ch) refresh(); }).catch(() => { route.busy = false; }); }
@@ -137,6 +138,24 @@ const App = (() => {
   }
 
   // The yellow strip tells the truth about Beds24: real or simulated, and whether updates are waiting.
+  // The server did not answer when the calendar was opened: say so and let nothing be edited.
+  let blocked = false;
+  function down(why) {
+    document.querySelector('.tabs').hidden = true;
+    document.querySelector('.demo').hidden = true;
+    document.querySelector('main').innerHTML = `<section class="downbox"><h1>אין חיבור לשרת</h1>
+      <p>היומן לא הצליח לקבל את הנתונים מהשרת (${U.esc(String(why))}). כדי שלא תעבדו על נתונים ישנים, המסכים סגורים עד שהחיבור יחזור.</p>
+      <p>שום דבר לא נמחק. כדאי לבדוק את האינטרנט ולנסות שוב.</p>
+      <p><button class="pri" onclick="location.reload()">לנסות שוב</button></p></section>`;
+  }
+  let wasUnsaved = false;
+  function saveChip() {
+    const m = document.getElementById('mode');
+    if (!m || !Store.remote || Store.unsaved === wasUnsaved) return;
+    wasUnsaved = Store.unsaved;
+    m.textContent = wasUnsaved ? 'שינוי אחרון עוד לא נשמר בשרת, מנסה שוב…' : 'מחובר לשרת: הנתונים נשמרים במסד הנתונים';
+    m.classList.toggle('bad', wasUnsaved); m.classList.toggle('on', !wasUnsaved);
+  }
   function chanChip() {
     const C = Store.channel, real = Store.remote && C.mode !== 'mock';
     const chip = document.getElementById('chan'), text = document.getElementById('demo-text'), tab = document.querySelector('.tabs a[href="#mocks"]');
@@ -236,14 +255,25 @@ const App = (() => {
       if (a.dataset.act === 'clear') dialog('ניקוי היומן', '<p>למחוק את כל רשימת הקריאות המדומות? זה לא משנה הזמנות, מחירים או מסמכים.</p>', [{ label: 'ניקוי היומן', cls: 'danger', fn: () => { Store.state.apiLog = []; Store.save(); route(); return true; } }]);
       if (a.dataset.act === 'reset') dialog('איפוס נתוני הדוגמה', '<p>כל ההזמנות, המחירים וההערות יחזרו לנתוני הדוגמה ההתחלתיים.</p>', [{ label: 'איפוס', cls: 'danger', fn: async () => { try { await Store.reset(); } catch (err) { U.toast(err.message, 'err'); return false; } location.hash = 'board'; location.reload(); return true; } }]);
     });
+    // An action whose provider is not really connected yet says so, instead of failing silently.
+    window.addEventListener('unhandledrejection', e => { if (e.reason && e.reason.notConnected) { U.toast(e.reason.message, 'err'); e.preventDefault(); } });
     // Keep the mock-call counter fresh.
-    setInterval(() => { const n = document.getElementById('mockcount'); if (n) n.textContent = Store.state.apiLog.length || ''; chanChip(); }, 1500);
-    route();
+    setInterval(() => { const n = document.getElementById('mockcount'); if (n) n.textContent = Store.state.apiLog.length || ''; chanChip(); saveChip(); }, 1500);
+    // On the real site (a server answered here before) nothing is shown until the server's data arrived:
+    // no sample data, and no old copy. Only the preview, which has no server, starts right away.
+    const known = Store.known;
+    if (known) document.body.classList.add('loading'); else route();
+    const lo0 = document.getElementById('logout');
+    if (lo0) lo0.addEventListener('click', e => { if (Store.unsaved && !confirm('יש שינוי שעוד לא נשמר בשרת. לצאת בכל זאת?')) { e.preventDefault(); return; } Store.forget(); });
+    window.addEventListener('beforeunload', e => { if (Store.unsaved) { e.preventDefault(); e.returnValue = ''; } });
     // If our server answers, switch to server mode (D1) and redraw with its data.
     Store.connect().then(on => {
+      document.body.classList.remove('loading');
+      if (!on && Store.down) { blocked = true; return down(Store.down); }
+      if (on && known) route();
       const m = document.getElementById('mode');
       if (on) Tasks.checkPush();
-      if (on) { m.textContent = 'מחובר לשרת: הנתונים נשמרים במסד הנתונים'; m.classList.add('on'); const lo = document.getElementById('logout'); if (lo) lo.hidden = false; if (/^#booking-new/.test(location.hash)) { /* keep the open new-booking form */ } else render(false); }
+      if (on) { m.textContent = 'מחובר לשרת: הנתונים נשמרים במסד הנתונים'; m.classList.add('on'); const lo = document.getElementById('logout'); if (lo) lo.hidden = false; if (known || /^#booking-new/.test(location.hash)) { /* just drawn, or keep the open new-booking form */ } else render(false); }
       // Pick up bookings that came from Booking.com or payments made through the link.
       if (on) setInterval(() => { if (!document.querySelector('dialog[open]') && document.visibilityState === 'visible') Store.pull().then(ch => { if (ch) refresh(); }).catch(() => {}); }, 60000);
     });

@@ -155,7 +155,7 @@ const Pay = (() => {
 
   /* ---- actions ---- */
   async function makeDoc(i, doctype, o = {}) {
-    if (doctype === 'none') return null;
+    if (doctype === 'none' || Mock.off) return null; // no demo documents on real bookings
     const p = B.payments[i];
     const r = await Mock.icount.createDoc(B, Math.abs(p.amount), p.method, Object.assign({ doctype }, o));
     const inv = { id: U.uid('i'), pay: i, doctype, docnum: r.docnum, url: r.doc_url };
@@ -325,12 +325,13 @@ const Pay = (() => {
       if (!overCheck(b, amount)) return false;
       b.payments.push({ id: U.uid('p'), amount, at: U.now(), method: dl.querySelector('#mp-m').value, ref: dl.querySelector('#mp-ref').value, currency: cur, orig, rate });
       const doc = dl.querySelector('#mp-doc').value;
-      if (doc !== 'none' && b.guest.name) {
+      const withDoc = doc !== 'none' && !Mock.off;
+      if (withDoc && b.guest.name) {
         const p = b.payments.at(-1);
         const r = await Mock.icount.createDoc(b, amount, p.method, { doctype: doc, currency: cur });
         (b.invoices ||= []).push({ id: U.uid('i'), pay: b.payments.length - 1, doctype: doc, docnum: r.docnum, url: r.doc_url });
       }
-      done(`נרשם תשלום ${U.money(amount)}${cur !== 'ILS' ? ` (${SYM[cur]}${orig} בשער ${rate})` : ''} ב${dl.querySelector('#mp-m').value}${doc !== 'none' ? ` והופקה ${DOCS[doc]} (מדומה)` : ''}`);
+      done(`נרשם תשלום ${U.money(amount)}${cur !== 'ILS' ? ` (${SYM[cur]}${orig} בשער ${rate})` : ''} ב${dl.querySelector('#mp-m').value}${withDoc ? ` והופקה ${DOCS[doc]} (מדומה)` : ''}`);
       return true;
     } }]);
     const upd = () => {

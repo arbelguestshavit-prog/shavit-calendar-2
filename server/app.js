@@ -5,7 +5,7 @@
 import { exportAll, restoreAll, noteDownload, fileName as backupFileName } from './backup.js';
 import '../public/js/core.js';
 import '../public/js/providers.js';
-import { loadState, isEmpty, importStatements, W } from './db.js';
+import { loadState, isEmpty, importStatements, W, withRev, readRev } from './db.js';
 import { payPage, simplePage } from './pay-page.js';
 import { beds24Live, Beds24Error } from './beds24-live.js';
 import * as Push from './push.js';
@@ -35,7 +35,7 @@ async function body(req) { try { return await req.json(); } catch (e) { throw ne
 function services(env, db, origin, st) {
   const mode = env.INTEGRATIONS || 'mock';
   if (mode !== 'mock') throw new HttpError(503, 'חיבורים אמיתיים עוד לא אושרו. INTEGRATIONS חייב להיות "mock".');
-  const log = e => W.log(db, e).run();
+  const log = e => db.batch([W.log(db, e)]);
   const svc = globalThis.ShavitProviders.make({ now: nowText, base: origin, settings: () => (st && st.settings) || {}, log });
   // Beds24 alone may be real (BEDS24_MODE "read" or "live"); everything else stays simulated.
   if ((env.BEDS24_MODE || 'mock') !== 'mock') {
@@ -195,6 +195,8 @@ function periodKeys(oldP, newP) {
 
 /* ---------- POST /api/sync: the screens send only what changed ---------- */
 async function sync(db, env, ch, origin) {
+  db = withRev(db);
+  const prevRev = await readRev(db), bumps0 = db.bumps;
   const st = await loadState(db, { logLimit: 0 });
   const next = clone(st);
   const stm = [], keys = [], toBeds24 = [];
@@ -262,7 +264,8 @@ async function sync(db, env, ch, origin) {
   const svc = services(env, db, origin, next);
   // Saved. A Beds24 failure from here on does not fail the save: the unsent part waits in the outbox.
   const ch2 = await sendToChannel(db, next, svc, keys, toBeds24.map(b => b.id));
-  return { ok: true, saved: stm.length, channelDays: ch2.sent, channel: { pending: ch2.pending, error: ch2.error }, warnings: [...new Set(warnings)], rejected, adjusted };
+  // rev - prevRev === bumps means nobody else wrote meanwhile, so the screen that saved is up to date.
+  return { ok: true, saved: stm.length, prevRev, rev: await readRev(db), bumps: db.bumps - bumps0, channelDays: ch2.sent, channel: { pending: ch2.pending, error: ch2.error }, warnings: [...new Set(warnings)], rejected, adjusted };
 }
 
 /* ---------- stage 4: payments ---------- */
@@ -394,15 +397,18 @@ export async function handle(request, env, ctx) {
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = request.method;
   const origin = env.PUBLIC_URL || url.origin;
-  const db = env.DB;
+  const db = withRev(env.DB); // every write the screens can see moves the change counter
   try {
     if (!db) throw new HttpError(500, 'אין חיבור למסד הנתונים (DB). ראו README.');
     const isMock = (env.INTEGRATIONS || 'mock') === 'mock';
+    // Real data with simulated payments and messages: nothing may pretend to charge or send.
+    const pretend = isMock && env.DEMO_MODE === '1';
+    const notYet = what => new HttpError(403, `${what} עוד לא מחובר באמת, ולכן הפעולה לא בוצעה ושום דבר לא נרשם.`);
     let m;
 
     // Bots and agents: their own doors, each call checked with the agent's own key (server/agents.js).
     if (path === '/api/agent' || path.startsWith('/api/agent/') || path === '/api/mcp' || path.startsWith('/api/mcp/')) {
-      const deps = { db, env, origin, newId, nowIso, nowText, save: ch => sync(db, env, ch, origin) };
+      const deps = { db: env.DB, env, origin, newId, nowIso, nowText, save: ch => sync(db, env, ch, origin) };
       return path.startsWith('/api/mcp') ? agentMcp(request, deps) : agentRest(request, deps);
     }
     // The manager's screen "סוכנים ובוטים": make, list and revoke agent keys, read the action log.
@@ -412,15 +418,22 @@ export async function handle(request, env, ctx) {
     if (path === '/api/agent-keys' && method === 'POST') return json(await createKey(db, await body(request)));
     if ((m = path.match(/^\/api\/agent-keys\/([\w-]+)\/revoke$/)) && method === 'POST') return json(await revokeKey(db, m[1]));
 
-    if (path === '/api/health') return json({ app: 'shavit-calendar', stage: 6, integrations: env.INTEGRATIONS || 'mock', beds24: env.BEDS24_MODE || 'mock', beds24Secret: !!env.BEDS24_INVITE_CODE, channel: await channelInfo(db, env), empty: await isEmpty(db), time: nowIso() });
+    if (path === '/api/health') return json({ app: 'shavit-calendar', stage: 6, integrations: env.INTEGRATIONS || 'mock', beds24: env.BEDS24_MODE || 'mock', beds24Secret: !!env.BEDS24_INVITE_CODE, channel: await channelInfo(db, env), empty: await isEmpty(db), demo: env.DEMO_MODE === '1', time: nowIso() });
     if (path === '/api/state' && method === 'GET') {
+      // "Anything new since rev N?": answered from one line when nothing changed.
+      let rev = await readRev(db);
+      if (url.searchParams.get('rev') === String(rev)) {
+        const work = upkeep(db, env, origin).catch(() => null);
+        if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(work);
+        return json({ unchanged: true, rev, channel: await channelInfo(db, env), demo: env.DEMO_MODE === '1' });
+      }
       const st = await loadState(db);
       // Bookings saved before prices were frozen get their current prices frozen once.
       const C = Core.make(() => st), missing = st.bookings.filter(b => b.kind === 'stay' && b.unit && !b.rates);
-      if (missing.length) { for (const b of missing) C.freeze(b); await db.batch(missing.map(b => W.booking(db, b))); }
+      if (missing.length) { for (const b of missing) C.freeze(b); await db.batch(missing.map(b => W.booking(db, b))); rev = await readRev(db); }
       const work = upkeep(db, env, origin).catch(() => null);
       if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(work);
-      return json({ state: st, channel: await channelInfo(db, env), demo: env.DEMO_MODE === '1' });
+      return json({ state: st, rev, channel: await channelInfo(db, env), demo: env.DEMO_MODE === '1' });
     }
     if (path === '/api/import' && method === 'POST') {
       const b = await body(request);
@@ -500,6 +513,7 @@ export async function handle(request, env, ctx) {
 
     // The screens' integration calls (mocked here, logged in D1).
     if ((m = path.match(/^\/api\/mock\/(zcredit|icount|whatsapp|sms|email)\/(\w+)$/)) && method === 'POST') {
+      if (isMock && !pretend) throw notYet({ zcredit: 'חיוב באשראי', icount: 'iCount', whatsapp: 'שליחה אוטומטית בוואטסאפ', sms: 'SMS', email: 'שליחת מייל' }[m[1]]);
       const st = await loadState(db, { logLimit: 0 });
       const svc = services(env, db, origin, st);
       if (typeof svc[m[1]][m[2]] !== 'function') throw new HttpError(404, 'אין פעולה כזו');
@@ -583,8 +597,7 @@ export async function handle(request, env, ctx) {
       const res = await services(env, db, origin, st).beds24.selfTest({ unit, roomId: Core.beds24.roomId(unit, st.settings), date, cleanup: Array.isArray(req.cleanup) ? req.cleanup : [], onCreated });
       // Remove the test booking from the calendar too (it was only a test).
       const ids = res.steps.filter(x => x.info && x.info.id).map(x => String(x.info.id));
-      for (const id of ids) await db.prepare('DELETE FROM bookings WHERE beds24_id = ?').bind(id).run();
-      await db.prepare("DELETE FROM guests WHERE data LIKE '%shavit-selftest%'").run();
+      await db.batch([...ids.map(id => db.prepare('DELETE FROM bookings WHERE beds24_id = ?').bind(id)), db.prepare("DELETE FROM guests WHERE data LIKE '%shavit-selftest%'")]);
       return json(res);
     }
     if (path === '/api/channel/events' && method === 'GET') {
@@ -596,6 +609,7 @@ export async function handle(request, env, ctx) {
     if (path === '/api/reminders' && method === 'GET') return json(await runReminders(db, env, origin, false, { today: url.searchParams.get('today'), hour: url.searchParams.get('hour') }));
     if (path === '/api/reminders/run' && method === 'POST') {
       if (env.CRON_SECRET && request.headers.get('x-shavit-secret') !== env.CRON_SECRET && request.headers.get('sec-fetch-site') !== 'same-origin') throw new HttpError(403, 'סוד לא נכון');
+      if (isMock && !pretend) throw notYet('שליחה אוטומטית בוואטסאפ');
       return json(await runReminders(db, env, origin, true, { today: url.searchParams.get('today'), hour: url.searchParams.get('hour') }));
     }
 
@@ -631,6 +645,11 @@ export async function handle(request, env, ctx) {
       if (kind === 'guarantee' && b.card) return html(simplePage('הכרטיס כבר נשמר', `כרטיס שמסתיים ב-${b.card.last4} שמור כביטחון. תודה!`));
       const amount = amountFor(b, kind, C);
       if (amount <= 0) return html(simplePage('ההזמנה שולמה במלואה', 'תודה! אין יתרה לתשלום.'));
+      // Real bookings while the payment company is not connected yet: an honest page, no demo, no "paid" button.
+      if (isMock && !pretend) {
+        if (m[2]) throw new HttpError(403, 'תשלום באשראי דרך הלינק עוד לא פעיל');
+        return html(simplePage('תשלום באשראי דרך הלינק עוד לא פעיל', 'כדי לשלם או למסור פרטי אשראי אפשר לפנות אלינו בוואטסאפ או בטלפון. תודה, צימרים שביט.'));
+      }
       const svc = services(env, db, origin, st);
       if (m[2] && method === 'POST') { // simulation of the provider's callback (mock mode only)
         if (!isMock) throw new HttpError(403, 'סימולציה רק במצב מדומה');

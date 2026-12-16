@@ -8,6 +8,27 @@ const J = v => JSON.stringify(v);
 const P = s => { try { return JSON.parse(s); } catch (e) { return null; } };
 const nowIso = () => new Date().toISOString();
 
+/* A change counter (settings key "rev"). Every write that the screens can see goes through
+   withRev(db).batch, which adds one to it in the same batch. A screen that asks "anything new
+   since rev N?" is answered from this one line instead of reading the whole database
+   (about 17,500 rows with the real data; the free D1 plan allows 5 million row reads a day). */
+const revStmt = db => db.prepare("INSERT INTO settings (key, value) VALUES ('rev', ?) ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(settings.value AS INTEGER) + 1 AS TEXT)").bind(String(Date.now()));
+export function withRev(raw) {
+  if (!raw || raw.withRev) return raw;
+  const w = {
+    withRev: true, raw, bumps: 0,
+    prepare: sql => raw.prepare(sql),
+    batch: list => { if (!list.length) return raw.batch(list); w.bumps++; return raw.batch([...list, revStmt(raw)]).then(r => r.slice(0, list.length)); },
+  };
+  return w;
+}
+export async function readRev(db) {
+  const raw = db.raw || db;
+  let r = await raw.prepare("SELECT value FROM settings WHERE key = 'rev'").first();
+  if (!r) { await revStmt(raw).run(); r = await raw.prepare("SELECT value FROM settings WHERE key = 'rev'").first(); }
+  return +r.value;
+}
+
 export async function isEmpty(db) {
   const r = await db.prepare('SELECT COUNT(*) AS n FROM bookings').first();
   const p = await db.prepare('SELECT COUNT(*) AS n FROM rate_periods').first();

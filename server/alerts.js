@@ -2,7 +2,7 @@
    Worker (cron/worker.js, directly on D1) or from the site. Kept apart from app.js so the timer
    carries only this small part of the calendar. */
 import '../public/js/core.js';
-import { loadState, W } from './db.js';
+import { loadState, W, withRev } from './db.js';
 import * as Push from './push.js';
 
 const Core = globalThis.ShavitCore;
@@ -41,7 +41,7 @@ export async function runTaskAlerts(db, env, origin, { force = false, now = D.no
   for (const b of new Set(due.map(x => x.b))) stm.push(W.booking(db, b));
   const after = Core.tasks.next(st.bookings);
   stm.push(W.setting(db, 'taskNext', after));
-  await db.batch(stm);
+  await (due.length ? withRev(db) : db).batch(stm); // the screens are told only when a booking really changed
   return Object.assign({ now, next: after, due: due.length }, res);
 }
 

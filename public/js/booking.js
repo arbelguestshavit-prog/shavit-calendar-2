@@ -83,8 +83,8 @@ const Booking = (() => {
     return `<div class="wabar" role="group" aria-label="וואטסאפ שלי"><b>וואטסאפ שלי:</b>
         ${wa('צ׳אט עם האורח', '', 'פותח את השיחה עם האורח, בלי טקסט מוכן')}
         ${t.invoice ? wa('החשבונית מוכנה', t.invoice, 'הודעה עם הקישור לחשבונית האחרונה שהופקה') : '<button class="btn wa" disabled title="עוד לא הופקה חשבונית להזמנה הזאת">החשבונית מוכנה</button>'}
-        ${wa('לינק לתשלום באשראי', t.pay, 'הודעה עם הלינק לתשלום והסכום')}
-        ${wa('אשראי לביטחון', t.guarantee, 'הודעה עם הלינק לאשראי לביטחון, בלי חיוב')}
+        ${Mock.off ? '<button class="btn wa" disabled title="הלינק יופעל כשהסליקה תחובר באמת">לינק לתשלום באשראי</button>' : wa('לינק לתשלום באשראי', t.pay, 'הודעה עם הלינק לתשלום והסכום')}
+        ${Mock.off ? '<button class="btn wa" disabled title="הלינק יופעל כשהסליקה תחובר באמת">אשראי לביטחון</button>' : wa('אשראי לביטחון', t.guarantee, 'הודעה עם הלינק לאשראי לביטחון, בלי חיוב')}
         ${wa('אישור הזמנה', Store.confirmText(b), 'הודעת אישור ההזמנה')}
       </div>`;
   }
@@ -451,7 +451,7 @@ const Booking = (() => {
 
   function payBox() {
     const b = F, t = Store.totals(b), prov = Store.state.settings.payProvider;
-    root.querySelector('#pay-box').innerHTML = `
+    root.querySelector('#pay-box').innerHTML = `${Mock.off ? '<p class="msg warn">הסליקה באשראי עוד לא מחוברת באמת, ולכן לינק התשלום, בקשת האשראי לביטחון והחיוב לא פעילים כרגע. אפשר לרשום תשלום שהתקבל בדרך אחרת ב״רישום תשלום ידני״.</p>' : `
       <div class="paylink">
         <div><b>לינק תשלום קבוע להזמנה</b><small>כל פתיחה שלו יוצרת עמוד תשלום חדש ב-${prov === 'zcredit' ? 'Z-Credit' : 'מסוף iCount'}, כי הלינקים שלהם פגים אחרי כ-30 דקות.</small></div>
         <code dir="ltr">${payLink('deposit')}</code>
@@ -473,11 +473,11 @@ const Booking = (() => {
           <button data-p="j5">${b.card ? 'החלפת כרטיס' : 'הזנת כרטיס כאן (J5)'}</button>
         </div>
         <div id="j5-session"></div>
-      </div>
+      </div>`}
       <div class="btns"><button data-p="manual">רישום תשלום ידני</button></div>
       ${b.payments.length ? `<table class="ptab"><thead><tr><th>תאריך</th><th>סכום</th><th>אמצעי</th><th>אסמכתא</th><th>חשבונית</th></tr></thead><tbody>
         ${b.payments.map((p, i) => { const inv = (b.invoices || []).find(x => x.pay === i); return `<tr><td>${U.esc(p.at)}</td><td>${U.money(p.amount)}</td><td>${U.esc(p.method)}</td><td dir="ltr">${U.esc(p.ref || '')}</td><td>${inv ? `חשבונית מס/קבלה ${U.esc(inv.docnum)}` : `<button class="sm" data-inv="${i}">הפקה ב-iCount</button>`}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted">עוד לא נרשמו תשלומים.</p>'}
-      <p class="muted">${t.balance > 0 ? `יתרה לתשלום: ${U.money(t.balance)}.` : ''} כל פעולות הסליקה והחשבוניות כאן מדומות.</p>`;
+      <p class="muted">${t.balance > 0 ? `יתרה לתשלום: ${U.money(t.balance)}.` : ''} ${Mock.off ? '' : 'כל פעולות הסליקה והחשבוניות כאן מדומות.'}</p>`;
   }
 
   function sigBox() {
@@ -679,7 +679,7 @@ const Booking = (() => {
       if (b.source === 'booking') Mock.beds24.updateBooking(b);
       else Mock.beds24.pushCalendar(U.range(b.from, U.diff(b.from, b.to)).map(d => ({ unit: +b.unit, date: d, numAvail: 0 })));
     }
-    if (isNew && b.kind !== 'block' && b.reminders.confirm && b.guest.phone) {
+    if (!Mock.off && isNew && b.kind !== 'block' && b.reminders.confirm && b.guest.phone) {
       await Mock.whatsapp.send(b.guest.phone, reminders().find(r => r.k === 'confirm').text, 'confirm');
       U.toast('אישור הזמנה ״נשלח״ בוואטסאפ (מדומה)');
     }
