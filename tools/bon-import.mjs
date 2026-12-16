@@ -9,6 +9,7 @@ import '../public/js/core.js';
 const Core = globalThis.ShavitCore;
 
 export const UNIT_BY_NAME = { 'חדר שינה ומרפסת 1': 1, 'חדר שינה ומרפסת2': 2, 'חדר שינה ומרפסת3': 3, 'חדר שינה ומרפסת4': 4, '2 חדרי שינה וסלון': 5, 'חדר דאבל6': 6, 'חדר פשוט': 7 };
+export const WHOLE = 'כל המתחם';
 const STATUS = { "בוצע צ'ק אאוט": 'checkedout', 'מאושרת': 'confirmed', 'חדשה': 'pending', "בוצע צ'ק אין": 'checkedin', 'מבוטלת': 'cancelled' };
 const iso = dmy => { const m = String(dmy || '').match(/^(\d\d)-(\d\d)-(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
 const num = v => { const n = parseFloat(String(v ?? '').replace(/[^\d.-]/g, '')); return Number.isFinite(n) ? n : 0; };
@@ -54,7 +55,8 @@ export function buildState({ reservations, clients, prices, settings, addonCatal
   for (const r of table(reservations, 'מספר הזמנה')) {
     const no = str(r['מספר הזמנה']);
     const from = iso(r['תאריך כניסה']), to = iso(r['תאריך יציאה']);
-    const names = str(r['יחידת אירוח']).split(',').map(s => s.trim()).filter(Boolean);
+    const names = str(r['יחידת אירוח']).split(',').map(s => s.trim()).filter(Boolean)
+      .flatMap(n => (n === WHOLE ? Object.keys(UNIT_BY_NAME) : [n])); // whole compound = all 7 units, linked
     const units = names.map(n => UNIT_BY_NAME[n]);
     if (!from || !to || !units.length || units.some(u => !u)) { report.unknownUnits.push({ no, units: names }); continue; }
     const [adults, children, infants] = str(r['הרכב האורחים']).split('/').map(x => parseInt(x, 10) || 0);

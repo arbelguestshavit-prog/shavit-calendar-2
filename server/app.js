@@ -10,6 +10,7 @@ import { payPage, simplePage } from './pay-page.js';
 import { beds24Live, Beds24Error } from './beds24-live.js';
 import * as Push from './push.js';
 import { runTaskAlerts, taskNext, pushOpts } from './alerts.js';
+import { planBonPull } from './bon-pull.js';
 import { agentRest, agentMcp, listKeys, createKey, revokeKey, readLog, SCOPES, AgentError } from './agents.js';
 
 const Core = globalThis.ShavitCore;
@@ -502,6 +503,27 @@ export async function handle(request, env, ctx) {
       return json({ ok: true, step: b.step, rows: stm.length });
     }
     if (path === '/api/sync' && method === 'POST') return json(await sync(db, env, await body(request), origin));
+    if (path === '/api/bon/status' && method === 'GET') {
+      const r = await db.prepare('SELECT value FROM settings WHERE key = ?').bind('bonPull').first();
+      return json({ last: r ? JSON.parse(r.value) : null });
+    }
+    // Copy new and changed B-On orders (rows of B-On's reservations report, read in the manager's browser).
+    // Adds and updates only, never deletes; see server/bon-pull.js.
+    if (path === '/api/bon/pull' && method === 'POST') {
+      if (request.headers.get('sec-fetch-site') === 'cross-site') throw new HttpError(403, 'רק מתוך האתר');
+      const q = await body(request);
+      const st = await loadState(db, { logLimit: 0 });
+      let plan;
+      try { plan = planBonPull(q.rows, st, { today: D.todayIL(), at: nowText() }); } catch (e) { throw new HttpError(400, e.message); }
+      if (plan.marks.length) await db.batch(plan.marks.map(b => W.booking(db, b)));
+      const res = Object.keys(plan.ch.bookings).length ? await sync(db, env, plan.ch, origin) : { rejected: [], warnings: [], adjusted: [] };
+      const bad = new Set(res.rejected.map(r => r.id)), parked = new Set(res.adjusted);
+      const ok = list => list.filter(o => !bad.has(`bon-${o.no}`) && !bad.has(`bon-${o.no}-${o.units[0]}`));
+      const report = Object.assign({}, plan.report, { added: ok(plan.report.added), updated: ok(plan.report.updated),
+        refused: res.rejected, parked: [...parked], warnings: res.warnings, at: nowIso() });
+      await db.batch([W.setting(db, 'bonPull', { at: report.at, read: report.read, added: report.added.length, updated: report.updated.length, manual: report.manual.length, refused: report.refused.length })]);
+      return json(report);
+    }
 
     // Backup: the whole database as one JSON file (nightly copy to Google Drive, or by hand).
     if (path === '/api/backup/download' && method === 'GET') {
