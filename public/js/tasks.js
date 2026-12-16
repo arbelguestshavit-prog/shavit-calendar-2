@@ -52,7 +52,7 @@ const Tasks = (() => {
       <input class="tt" data-ti="${i}" data-tf="text" value="${U.esc(t.text)}" aria-label="נוסח התזכורת">
       <input type="date" data-ti="${i}" data-tf="date" value="${U.esc(t.date)}" aria-label="תאריך">
       <input type="time" data-ti="${i}" data-tf="time" value="${U.esc(t.time || '')}" aria-label="שעה (בלי שעה: ${T.MORNING} בבוקר)">
-      ${t.notifiedAt && !t.done ? '<small class="muted" title="נשלחה התראה לטלפון">✓ נשלח</small>' : ''}</li>`; };
+      ${t.notifiedAt && !t.done ? t.missed ? '<small class="bad" title="בזמן התזכורת לא היה טלפון עם התראות פעילות, או שהשליחה נכשלה">לא נשלח לטלפון</small>' : '<small class="muted" title="נשלחה התראה לטלפון">✓ נשלח</small>' : ''}</li>`; };
     return `<p class="muted">רק בשבילך, האורח לא רואה. בזמן שנקבע תקפוץ התראה בטלפון (אם הפעלת התראות), והתזכורת תופיע למעלה בלוח התפוסה. בלי שעה: ההתראה ב-${T.MORNING} בבוקר.</p>
       ${open.length ? `<ul class="tedit">${open.map(row).join('')}</ul>` : ''}
       <div class="tadd">
@@ -97,7 +97,7 @@ const Tasks = (() => {
       if (f === 'text' && !el.value.trim()) { el.value = t.text; return; }
       if (f === 'date' && !el.value) { el.value = t.date; return; }
       t[f] = f === 'text' ? el.value.trim() : el.value;
-      if (f === 'date' || f === 'time') delete t.notifiedAt; // a new time: alert again
+      if (f === 'date' || f === 'time') { delete t.notifiedAt; delete t.missed; } // a new time: alert again
       changed(null);
     });
   }

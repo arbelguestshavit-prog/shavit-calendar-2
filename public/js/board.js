@@ -43,7 +43,7 @@ const Board = (() => {
     const parked = S.bookings.filter(b => Store.active(b) && b.kind === 'stay' && !b.unit);
 
     root.innerHTML = `
-      <div class="ph"><h1>לוח תפוסה</h1><p>כל היחידות לפי ימים. כל השמות וההזמנות לדוגמה.</p></div>
+      <div class="ph"><h1>לוח תפוסה</h1><p>כל היחידות לפי ימים.${Mock.off ? '' : ' כל השמות וההזמנות לדוגמה.'}</p></div>
       <div class="toolbar">
         <button class="pri" data-nav="0">היום</button>
         <div class="nav">

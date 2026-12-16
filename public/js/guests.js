@@ -18,16 +18,36 @@ const Guests = (() => {
   }
   const flags = g => `${g.blacklist ? '<span class="flag bl">רשימה שחורה</span>' : ''}${g.vip ? '<span class="flag vip">VIP</span>' : ''}`;
 
-  function list(el) {
-    root = el;
+  // With thousands of guests, working out every guest's history on each typed letter is slow on a
+  // phone. While typing, the list made when the screen was drawn is reused and only filtered.
+  let all = null;
+  function found() {
     const S = Store.state;
+    if (!all) all = S.guests.map(g => ({ g, s: stats(g) }));
     const term = q.trim().toLowerCase(), digits = q.replace(/\D/g, '');
-    const rows = S.guests.map(g => ({ g, s: stats(g) })).filter(({ g, s }) =>
+    return all.filter(({ g, s }) =>
       (!term || g.name.toLowerCase().includes(term) || (digits.length > 2 && String(g.phone).replace(/\D/g, '').includes(digits))) &&
       (filter === 'all' || (filter === 'ret' && s.stays + s.upcoming > 1) || (filter === 'bl' && g.blacklist) || (filter === 'vip' && g.vip)))
       .sort((a, b) => (b.s.last ? b.s.last.from : '').localeCompare(a.s.last ? a.s.last.from : '') || a.g.name.localeCompare(b.g.name));
+  }
+  const bodyHtml = rows => rows.slice(0, shown).map(({ g, s }) => `<tr data-g="${g.id}" class="${g.blacklist ? 'blrow' : ''}">
+          <td><a href="#guest-${g.id}"><b>${U.esc(g.name)}</b></a></td><td><span dir="ltr">${U.esc(g.phone)}</span></td>
+          <td>${s.stays}${s.upcoming ? ` <small>(+${s.upcoming} עתידית)</small>` : ''}</td><td>${s.nights}</td><td>${U.money(s.paid)}</td>
+          <td>${s.last ? U.dmy(s.last.from) : '—'}</td><td>${flags(g)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">לא נמצאו אורחים</td></tr>';
+  const moreHtml = rows => rows.length > shown ? `<p class="more"><span class="muted">מוצגים ${shown} מתוך ${rows.length} אורחים.</span> <button data-more="1">הצגת עוד 50</button></p>` : `<p class="muted more">${rows.length} אורחים</p>`;
+  // Typing in the search box: only the rows change, the box itself (and the phone keyboard) stays.
+  function refill(el) {
+    const rows = found(), tb = el.querySelector('#g-body'), more = el.querySelector('#g-more');
+    if (!tb || !more) return list(el, true);
+    tb.innerHTML = bodyHtml(rows); more.innerHTML = moreHtml(rows);
+  }
+
+  function list(el, keep) {
+    root = el;
+    if (!keep) all = null;
+    const rows = found();
     el.innerHTML = `
-      <div class="ph"><h1>אורחים</h1><p>כרטיס לכל אורח לפי מספר הטלפון: הזמנות קודמות, הערות ורשימה שחורה. כל האורחים לדוגמה.</p></div>
+      <div class="ph"><h1>אורחים</h1><p>כרטיס לכל אורח לפי מספר הטלפון: הזמנות קודמות, הערות ורשימה שחורה.${Mock.off ? '' : ' כל האורחים לדוגמה.'}</p></div>
       <div class="toolbar">
         <label class="search"><span class="sr">חיפוש</span><input type="search" id="g-q" value="${U.esc(q)}" placeholder="חיפוש לפי שם או טלפון"></label>
         <div class="seg" role="group" aria-label="סינון">
@@ -36,12 +56,9 @@ const Guests = (() => {
       </div>
       <div class="card flush"><table class="gtab stack">
         <thead><tr><th>שם</th><th>טלפון</th><th>שהיות</th><th>לילות</th><th>סה״כ שילם</th><th>ביקור אחרון</th><th></th></tr></thead>
-        <tbody>${rows.slice(0, shown).map(({ g, s }) => `<tr data-g="${g.id}" class="${g.blacklist ? 'blrow' : ''}">
-          <td><a href="#guest-${g.id}"><b>${U.esc(g.name)}</b></a></td><td><span dir="ltr">${U.esc(g.phone)}</span></td>
-          <td>${s.stays}${s.upcoming ? ` <small>(+${s.upcoming} עתידית)</small>` : ''}</td><td>${s.nights}</td><td>${U.money(s.paid)}</td>
-          <td>${s.last ? U.dmy(s.last.from) : '—'}</td><td>${flags(g)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">לא נמצאו אורחים</td></tr>'}</tbody>
+        <tbody id="g-body">${bodyHtml(rows)}</tbody>
       </table></div>
-      ${rows.length > shown ? `<p class="more"><span class="muted">מוצגים ${shown} מתוך ${rows.length} אורחים.</span> <button data-more="1">הצגת עוד 50</button></p>` : `<p class="muted more">${rows.length} אורחים</p>`}`;
+      <div id="g-more">${moreHtml(rows)}</div>`;
   }
 
   function card(el, id) {
@@ -93,7 +110,8 @@ const Guests = (() => {
 
   function mount(el) {
     root = el;
-    el.addEventListener('input', e => { if (e.target.id === 'g-q') { q = e.target.value; shown = 50; const pos = e.target.selectionStart; list(el); const n = el.querySelector('#g-q'); n.focus(); n.setSelectionRange(pos, pos); } });
+    let wait = 0;
+    el.addEventListener('input', e => { if (e.target.id === 'g-q') { q = e.target.value; shown = 50; clearTimeout(wait); wait = setTimeout(() => refill(el), 150); } });
     el.addEventListener('change', e => {
       if (e.target.dataset.gk === 'blacklist') { const g = Store.guest(el.dataset.gid); g.blacklist = e.target.checked; readCard(g); card(el, g.id); }
     });

@@ -32,7 +32,9 @@ export const SCOPES = {
   edit: 'שינוי הזמנה קיימת (סטטוס, ערוץ מכירה, פרטי אורח, תאריכים, יחידה)',
   cancel: 'ביטול הזמנה',
 };
-const SOURCE_TEXT = { bot: 'בוט וואטסאפ', phone: 'טלפון או ידני', booking: 'בוקינג' };
+// Every sales channel the screens know (bot, phone, booking, returning, friend, facebook).
+const SOURCE_TEXT = Object.fromEntries(Object.entries(Core.SOURCES).map(([k, v]) => [k, v.label]));
+const SOURCE_LIST = Object.keys(SOURCE_TEXT).join(', ');
 const ORIGIN_OF = { booking: 'בוקינג', bot: 'וואטסאפ', phone: 'טלפון' };
 const MAX_KEYS = 20, MAX_FAILS = 30, WINDOW_MS = 15 * 60 * 1000, LOG_KEEP = 3000;
 
@@ -278,7 +280,7 @@ export const TOOLS = [
     input: {
       unit: S('integer', 'Unit 1-7'), from: DATE('Arrival YYYY-MM-DD'), to: DATE('Departure YYYY-MM-DD'),
       adults: S('integer', 'Adults (default 2)'), children: S('integer', 'Children up to 12 (default 0)'), guest: GUEST,
-      salesChannel: S('string', 'Price list / sales channel: bot (default), phone or booking'),
+      salesChannel: S('string', `Sales channel: bot (default), ${Object.keys(SOURCE_TEXT).filter(k => k !== 'bot').join(', ')}. Only "booking" uses the Booking.com price list`),
       origin: S('string', 'Where the guest came from, e.g. וואטסאפ, אתר הבית, גוגל (see get_info origins)'),
       status: S('string', 'pending (default) or confirmed'), breakfast: S('boolean', 'Add breakfast for everyone, every morning'),
       notes: S('string', 'Internal note for the manager'), guestNotes: S('string', 'Note from/for the guest'),
@@ -293,7 +295,7 @@ export const TOOLS = [
       if (name.length < 2) fail(400, 'צריך שם אורח (guest.name)');
       if (!Core.phoneKey(phone)) fail(400, 'צריך טלפון תקין של האורח (guest.phone)');
       const source = a.salesChannel || 'bot';
-      if (!SOURCE_TEXT[source]) fail(400, 'salesChannel הוא bot, phone או booking');
+      if (!SOURCE_TEXT[source]) fail(400, `salesChannel הוא אחד מאלה: ${SOURCE_LIST}`);
       const status = a.status || 'pending';
       if (!['pending', 'confirmed'].includes(status)) fail(400, 'הזמנה חדשה היא pending או confirmed');
       const known = st.guests.find(x => Core.phoneKey(x.phone) === Core.phoneKey(phone));
@@ -332,7 +334,7 @@ export const TOOLS = [
     description: 'Change an existing booking. Send only the fields to change: status (pending, confirmed, checkedin, checkedout; to cancel use cancel_booking), salesChannel, origin, guest details, number of guests, notes, or unit and dates. New dates or unit are checked like a new booking. Bookings from Booking.com: only status, origin and notes can be changed here.',
     input: {
       booking: REF, status: S('string', 'pending | confirmed | checkedin | checkedout'),
-      salesChannel: S('string', 'bot, phone or booking'), origin: S('string', 'Where the guest came from'), guest: GUEST,
+      salesChannel: S('string', SOURCE_LIST), origin: S('string', 'Where the guest came from'), guest: GUEST,
       adults: S('integer', 'Adults'), children: S('integer', 'Children'), unit: S('integer', 'Move to unit 1-7'),
       from: DATE('New arrival'), to: DATE('New departure'), notes: S('string', 'Internal note (replaces the old one)'), guestNotes: S('string', 'Note for the guest (replaces the old one)'),
     },
@@ -353,7 +355,7 @@ export const TOOLS = [
         if (!Core.STATUSES[a.status]) fail(400, `סטטוס לא מוכר: ${a.status}`);
         set('status', a.status, 'סטטוס');
       }
-      if (a.salesChannel != null) { if (!SOURCE_TEXT[a.salesChannel]) fail(400, 'salesChannel הוא bot, phone או booking'); set('source', a.salesChannel, 'ערוץ מכירה'); }
+      if (a.salesChannel != null) { if (!SOURCE_TEXT[a.salesChannel]) fail(400, `salesChannel הוא אחד מאלה: ${SOURCE_LIST}`); set('source', a.salesChannel, 'ערוץ מכירה'); }
       if (a.origin != null) set('origin', String(a.origin).slice(0, 40), 'מקור');
       if (a.notes != null) set('notes', String(a.notes).slice(0, 2000), 'הערה פנימית');
       if (a.guestNotes != null) set('custNotes', String(a.guestNotes).slice(0, 2000), 'הערה לאורח');

@@ -52,7 +52,7 @@ const Reports = (() => {
     const maxRev = Math.max(...trend.map(x => x.total), 1);
     const maxUnit = Math.max(...Object.values(r.units).map(u => u.rev), 1);
     root.innerHTML = `
-      <div class="ph"><h1>דוחות</h1><p>הכנסות ותפוסה. כל המספרים מחושבים מהזמנות הדוגמה.</p></div>
+      <div class="ph"><h1>דוחות</h1><p>הכנסות ותפוסה.${Mock.off ? '' : ' כל המספרים מחושבים מהזמנות הדוגמה.'}</p></div>
       <div class="toolbar">
         <div class="nav">
           <button data-m="-1">חודש קודם</button>
@@ -91,7 +91,7 @@ const Reports = (() => {
             <td>${U.money(rev)}${k === 'booking' && rev ? `<small class="net">אחרי עמלה משוערת ${COMMISSION * 100}%: ${U.money(rev * (1 - COMMISSION))}</small>` : ''}</td>
             <td><div class="occ">${bar(rev, r.total, 's-' + k)}<span>${pct(rev, r.total)}%</span></div></td><td>${x.nights ? U.money(x.rev / x.nights) : '—'}</td></tr>`; }).join('')}
           </tbody></table>
-          <p class="muted">עמלת בוקינג של ${COMMISSION * 100}% היא הערכה לדוגמה. בשלב מנהל הערוצים נשתמש בעמלה האמיתית מכל הזמנה.</p>
+          <p class="muted">עמלת בוקינג של ${COMMISSION * 100}% היא הערכה, לא העמלה המדויקת של כל הזמנה.</p>
         </section>
       </div>
       ${listHtml()}`;
@@ -132,7 +132,7 @@ const Reports = (() => {
     if (!w) return U.toast('הדפדפן חסם את חלון ההדפסה. אפשר לייצא לקובץ במקום', 'err');
     w.document.write(`<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>רשימת הזמנות ${mLabel(month)}</title>
       <style>body{font-family:Arial,sans-serif;margin:16px}h1{font-size:18px}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #999;padding:4px 6px;text-align:right}th{background:#eee}</style></head><body>
-      <h1>צימרים שביט · רשימת הזמנות · ${mLabel(month)} · ${LF[lf]}</h1><p>הודפס ב-${U.now()} · ${rows.length} שורות · נתונים לדוגמה</p>
+      <h1>צימרים שביט · רשימת הזמנות · ${mLabel(month)} · ${LF[lf]}</h1><p>הודפס ב-${U.now()} · ${rows.length} שורות${Mock.off ? '' : ' · נתונים לדוגמה'}</p>
       <table><thead><tr>${COLS.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.cells.map((c, i) => `<td>${i > 9 ? U.money(c) : U.esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>
       <script>print()<\/script></body></html>`);
     w.document.close();
