@@ -462,5 +462,10 @@ td.btns{display:flex;flex-wrap:wrap;gap:4px}
 .chanbox{border:1px solid #cfd8e6;border-inline-start:5px solid #2f6b4f;border-radius:12px;background:#fff;padding:12px 16px;margin:0 0 16px}
 .chanbox.bad{border-inline-start-color:#c62828}
 .chanbox .btns{margin-top:8px}
+/* Screen "סוכנים ובוטים" */
+#v-agents label.chk{display:block;margin:8px 0;color:var(--ink);font-size:14px}
+#v-agents label.chk input{width:18px;height:18px;margin:0 0 0 6px;vertical-align:-3px;display:inline-block}
+#v-agents .tag.no{background:var(--badbg);color:var(--bad)}
+.agkey{display:block;padding:10px;background:var(--prisoft);border-radius:8px;font-size:15px;user-select:all}
 .ops b.ok{color:var(--ok)}
 .wabar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:-6px 0 14px;padding:8px 10px;background:#f3fbf6;border:1px solid #bfe9cf;border-radius:12px}.wabar .btn.wa[disabled]{opacity:.5;cursor:not-allowed}
