@@ -37,7 +37,8 @@
   const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
   const dm = s => { const d = parse(s); return `${d.getUTCDate()}.${d.getUTCMonth() + 1}`; };
   const dayLabel = s => `${DAYS[dow(s)]} ${dm(s)}`;
-  const money = n => '₪' + Math.round(Number(n) || 0).toLocaleString('en-US');
+  // Whole shekels as before; agorot only when there are any (e.g. a VAT-free price 449.15). `|| 0` turns -0 into 0, never "-₪0".
+  const money = n => { const v = (Math.round((Number(n) || 0) * 100) / 100) || 0; return '₪' + v.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 }); };
   const dates = { pad, toIso, parse, add, diff, range, dow, isDate, todayIL, hourIL, nowIL, dm, dayLabel, money, DAYS };
 
   const UNITS = [
@@ -236,13 +237,13 @@
       // Prices include VAT. A tourist / VAT-exempt booking pays the price without VAT.
       const vatPct = S().settings && S().settings.vatPct != null ? +S().settings.vatPct : VAT_PCT;
       const gross = sub - discount;
-      const total = b.vatExempt ? Math.round(gross / (1 + vatPct / 100)) : gross;
+      const total = b.vatExempt ? Math.round(gross / (1 + vatPct / 100) * 100) / 100 : gross; // to the agora, like the invoice
       const beforeVat = b.vatExempt ? total : Math.round(gross / (1 + vatPct / 100) * 100) / 100;
       const vat = b.vatExempt ? 0 : Math.round((total - beforeVat) * 100) / 100;
       const deposit = Math.round(total * (+b.depositPct || 0) / 100);
-      const paid = (b.payments || []).reduce((s, p) => s + (+p.amount || 0), 0);
+      const paid = Math.round((b.payments || []).reduce((s, p) => s + (+p.amount || 0), 0) * 100) / 100;
       // repriced: some nights use today's price list because the dates or unit changed since the booking was made
-      return { repriced: !override && !!b.rates && ns.some(n => !n.frozen), lodgingRaw: raw, los: override ? null : los, lodgingCalc, lodging, addons, addonSum, sub, discount, beforeVat, vat, vatPct, vatExempt: !!b.vatExempt, total, deposit, paid, balance: total - paid, depositDue: deposit > 0 ? Math.max(0, deposit - Math.max(0, paid)) : 0 };
+      return { repriced: !override && !!b.rates && ns.some(n => !n.frozen), lodgingRaw: raw, los: override ? null : los, lodgingCalc, lodging, addons, addonSum, sub, discount, beforeVat, vat, vatPct, vatExempt: !!b.vatExempt, total, deposit, paid, balance: Math.round((total - paid) * 100) / 100, depositDue: deposit > 0 ? Math.max(0, deposit - Math.max(0, paid)) : 0 };
     }
 
     /* ---------- one checker for a stay, used by the booking page, the API and the channel import ----------
