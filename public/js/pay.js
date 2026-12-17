@@ -134,7 +134,7 @@ const Pay = (() => {
         ${b.requests.length ? `<div class="scroll"><table class="ptab stack"><thead><tr><th>נשלחה</th><th>סוג</th><th>סכום</th><th>אל</th><th>ב</th><th>סטטוס</th><th></th></tr></thead><tbody>
           ${b.requests.slice().reverse().map(r => `<tr><td>${U.esc(r.at)}</td><td>${r.kind === 'guarantee' ? 'אשראי לביטחון' : `תשלום${r.maxPayments > 1 ? `, עד ${r.maxPayments} תשלומים` : ''} · ${DOCS[r.doctype] || ''}`}</td><td>${r.kind === 'guarantee' ? '' : U.money(r.amount)}</td><td dir="ltr">${U.esc(r.to)}</td><td>${CH[r.channel] || ''}</td>
             <td><span class="stp ${r.status === 'open' ? 'st-pending' : r.status === 'paid' ? 'st-checkedin' : 'st-cancelled'}">${{ open: 'פתוחה', paid: r.kind === 'guarantee' ? 'הכרטיס נשמר' : 'שולמה', cancelled: 'בוטלה' }[r.status]}</span></td>
-            <td class="btns">${r.status === 'open' ? `<button class="sm pri" data-req="done" data-id="${r.id}">סימולציה: ${r.kind === 'guarantee' ? 'האורח הזין כרטיס' : 'האורח שילם'}</button><button class="sm" data-req="resend" data-id="${r.id}">שליחה שוב</button><button class="sm ghost" data-req="cancel" data-id="${r.id}">ביטול</button>` : ''}</td></tr>`).join('')}
+            <td class="btns">${r.status === 'open' ? `<button class="sm pri" data-req="done" data-id="${r.id}">${demoMode() ? 'דמו: לפתוח את מה שהאורח רואה' : `סימולציה: ${r.kind === 'guarantee' ? 'האורח הזין כרטיס' : 'האורח שילם'}`}</button><button class="sm" data-req="resend" data-id="${r.id}">שליחה שוב</button><button class="sm ghost" data-req="cancel" data-id="${r.id}">ביטול</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div>` : '<p class="muted">לא נשלחו בקשות.</p>'}
       </section>
 
@@ -208,6 +208,40 @@ const Pay = (() => {
     }, 4000);
   }
 
+  /* Demo only (sample data, nothing connected): card fields like the ones the secure payment page
+     will have, so the whole flow can be tried. Nothing typed here leaves this browser and only the
+     last 4 digits are kept. Test cards: 4580 4580 4580 4580 passes, 4000 0000 0000 0002 is declined. */
+  const luhn = n => { let s = 0; n.split('').reverse().forEach((c, i) => { let d = +c; if (i % 2) { d *= 2; if (d > 9) d -= 9; } s += d; }); return s % 10 === 0; };
+  function demoCard({ title, amount, payments = 1, hold = false, holder = '' }) {
+    return new Promise(resolve => {
+      let done = false;
+      const dl = App.dialog(title, `<p class="msg warn"><b>דמו.</b> אל תקלידו כרטיס אמיתי. שום פרט לא יוצא מהדפדפן.<br>כרטיס שעובר: <bdi dir="ltr">4580 4580 4580 4580</bdi><br>כרטיס שנדחה: <bdi dir="ltr">4000 0000 0000 0002</bdi><br>תוקף: כל תאריך עתידי, CVV: כל 3 ספרות.</p>
+        ${amount ? `<p class="amt">${U.money(amount)}${payments > 1 ? ` · ${payments} תשלומים` : ''}</p>` : `<p class="muted">${hold ? 'הכרטיס נשמר לביטחון, בלי חיוב.' : 'בדיקת הכרטיס ושמירה, בלי חיוב.'}</p>`}
+        <div class="fgrid cardform">
+          <label class="full">מספר כרטיס<input id="dc-num" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="0000 0000 0000 0000"></label>
+          <label>תוקף<input id="dc-exp" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="MM/YY"></label>
+          <label>CVV<input id="dc-cvv" dir="ltr" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="123"></label>
+          <label>ת״ז בעל הכרטיס<input id="dc-id" dir="ltr" inputmode="numeric" autocomplete="off"></label>
+          <label>שם בעל הכרטיס<input id="dc-name" value="${U.esc(holder)}"></label>
+        </div><div id="dc-out"></div>`, [{ label: amount ? `תשלום ${U.money(amount)}` : 'שמירת הכרטיס', cls: 'pri', fn: async () => {
+          const q = s => dl.querySelector(s).value.trim(), num = q('#dc-num').replace(/\D/g, ''), exp = q('#dc-exp').replace(/\D/g, ''), out = dl.querySelector('#dc-out');
+          const err = t => { out.innerHTML = `<p class="msg err">${t}</p>`; return false; };
+          if (num.length < 13 || num.length > 19 || !luhn(num)) return err('מספר כרטיס לא תקין');
+          const mm = +exp.slice(0, 2), yy = +exp.slice(2, 4);
+          if (exp.length !== 4 || mm < 1 || mm > 12 || 2000 + yy < new Date().getFullYear() || (2000 + yy === new Date().getFullYear() && mm < new Date().getMonth() + 1)) return err('תוקף לא תקין או שפג');
+          if (!/^\d{3,4}$/.test(q('#dc-cvv'))) return err('CVV לא תקין');
+          await new Promise(r => setTimeout(r, 700));
+          if (num === '4000000000000002') return err('הכרטיס נדחה (דמו). לא חויב כלום. אפשר לנסות כרטיס אחר.');
+          done = true;
+          resolve({ last4: num.slice(-4), exp: exp, holder: q('#dc-name'), idNo: q('#dc-id'), brand: num[0] === '4' ? 'Visa' : num[0] === '5' ? 'Mastercard' : 'כרטיס' });
+          return true;
+        } }]);
+      dl.addEventListener('close', () => { if (!done) resolve(null); });
+      setTimeout(() => { const f = dl.querySelector('#dc-num'); if (f) f.focus(); }, 50);
+    });
+  }
+  const demoMode = () => !Mock.off;
+
   async function act(x, btn) {
     const b = B;
     if (x === 'charge') {
@@ -216,6 +250,14 @@ const Pay = (() => {
       if (n > 1 && type === 1) return U.toast('לתשלומים בוחרים ״תשלומים שווים״ או ״קרדיט״', 'err');
       if (!overCheck(b, amt)) return;
       if (cid === 'new' && Store.remote && Mock.off) return securePage(amt, n, type, btn);
+      if (cid === 'new' && demoMode()) {
+        const c = await demoCard({ title: 'חיוב חד פעמי · הזנת כרטיס', amount: amt, payments: n, holder: b.guest.name });
+        if (!c) return;
+        const r = await Mock.zcredit.callback(b, amt, false);
+        chargeLog('charge', amt, c, r.ReferenceNumber, { payments: n });
+        await addPayment({ amount: amt, method: 'אשראי', ref: 'ZC-' + r.ReferenceNumber, payments: n, last4: c.last4 }, doc);
+        persist(`חיוב ${U.money(amt)} בכרטיס ${c.last4}${n > 1 ? ` ב-${n} תשלומים` : ''} (דמו)`); U.toast(`החיוב עבר (דמו)${doc !== 'none' ? ', המסמך הופק' : ''}`, 'ok'); return;
+      }
       if (cid === 'new') {
         const r = await Mock.zcredit.createSession(b, amt, 'deposit');
         chargeLog('session', amt, null, r.Data.SessionId.slice(0, 10), { payments: n });
@@ -239,6 +281,13 @@ const Pay = (() => {
     if (x === 'sessfail') { root.querySelector('#c-out').innerHTML = '<p class="msg err">התשלום נכשל (סימולציה). לא חויב כלום.</p>'; return; }
     if (x === 'verify') {
       const holder = val('#v-name').trim(); if (!holder) return U.toast('צריך שם בעל הכרטיס', 'err');
+      if (demoMode()) {
+        const d = await demoCard({ title: 'אימות ושמירת אשראי', holder });
+        if (!d) return;
+        const c = { id: U.uid('c'), token: 'tok_demo_' + U.uid(''), last4: d.last4, exp: d.exp, holder: d.holder || holder, idNo: d.idNo || val('#v-id').trim(), brand: d.brand, at: U.now() };
+        b.cards.push(c); chargeLog('verify', 0, c, '');
+        persist(`נבדק ונשמר כרטיס ${c.last4} (דמו)`); U.toast(`הכרטיס •••• ${c.last4} נשמר. עכשיו אפשר לחייב אותו מ״כרטיסים שמורים״`, 'ok'); return;
+      }
       const r = await Mock.zcredit.verifyCard(holder);
       const c = { id: U.uid('c'), token: r.Token, last4: r.CardNum, exp: r.ExpDate_MMYY, holder, idNo: val('#v-id').trim(), brand: r.CardName, at: U.now() };
       b.cards.push(c); chargeLog('verify', 0, c, '');
@@ -275,14 +324,19 @@ const Pay = (() => {
       return;
     }
     if (a === 'done') {
+      // Demo: what the guest does behind the link, with the card fields.
+      const d = demoMode() ? await demoCard(r.kind === 'guarantee' ? { title: 'מה שהאורח רואה: כרטיס לביטחון', hold: true, holder: r.name } : { title: 'מה שהאורח רואה: תשלום', amount: r.amount, payments: r.maxPayments > 1 ? Math.min(r.maxPayments, 3) : 1, holder: r.name }) : {};
+      if (!d) return;
       if (r.kind === 'guarantee') {
         const res = await Mock.zcredit.callback(b, 1, true);
+        if (d.last4) Object.assign(res, { CardNum: d.last4, ExpDate_MMYY: d.exp });
         b.card = { token: res.Token, last4: res.CardNum, exp: res.ExpDate_MMYY, holder: r.name, at: U.now() };
         chargeLog('hold', 0, b.card, res.ReferenceNumber, { closed: 'J5 לביטחון, בלי חיוב' });
         r.status = 'paid'; persist(`האורח הזין כרטיס ביטחון ${res.CardNum} (מדומה)`); return;
       }
       const n = r.maxPayments > 1 ? Math.min(r.maxPayments, 3) : 1;
       const res = await Mock.zcredit.callback(b, r.amount, false);
+      if (d.last4) res.CardNum = d.last4;
       chargeLog('charge', r.amount, { last4: res.CardNum }, res.ReferenceNumber, { payments: n });
       await addPayment({ amount: r.amount, method: 'אשראי', ref: 'ZC-' + res.ReferenceNumber, payments: n, last4: res.CardNum }, r.doctype, { toName: r.toName, idNo: r.idNo, description: r.description });
       r.status = 'paid';

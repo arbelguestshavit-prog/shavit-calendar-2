@@ -567,3 +567,5 @@ details.payx{margin-top:12px;border:1px solid var(--line);border-radius:10px;pad
 details.payx>summary{cursor:pointer;font-weight:600;color:var(--mute)}
 @media (max-width:560px){.pbig{grid-template-columns:1fr}}
 @media (max-width:560px){.paykpi{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px}.paykpi>div{padding:6px 10px}.paykpi b{font-size:18px}}
+.dlg .amt{font-size:28px;font-weight:800;margin:6px 0}.cardform input{font-size:17px;letter-spacing:.5px}
+.cardform .full{grid-column:1/-1}
