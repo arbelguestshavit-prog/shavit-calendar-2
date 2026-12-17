@@ -756,6 +756,28 @@ export async function handle(request, env, ctx) {
       const r = await services(env, db, origin, null).zcredit.createSession(null, 1, 'test', { test: true });
       return json({ ok: true, url: r.Data.SessionUrl });
     }
+    // One-time charge by the manager with a new card: the card is typed into Z-Credit's own secure
+    // page, shown inside our screen. Card numbers never pass through this server.
+    if (path === '/api/pay/zcredit/charge' && method === 'POST') {
+      if (zcMode(env) === 'mock') throw new HttpError(400, 'Z-Credit עוד לא מחובר, ולכן אין עמוד להזנת אשראי.');
+      const q = await body(request);
+      if (zcMode(env) === 'test') {
+        const r = await services(env, db, origin, null).zcredit.createSession(null, 1, 'test', { test: true });
+        return json({ ok: true, test: true, url: r.Data.SessionUrl, sessionId: r.Data.SessionId });
+      }
+      const amount = Math.round(+q.amount * 100) / 100;
+      if (!(amount > 0)) throw new HttpError(400, 'סכום לא תקין');
+      const st = await loadState(db, { logLimit: 0 });
+      const b = st.bookings.find(x => x.id === q.bookingId);
+      if (!b) throw new HttpError(404, 'ההזמנה לא נמצאה');
+      const r = await services(env, db, origin, st).zcredit.createSession(b, amount, 'charge', { payments: q.payments, creditType: q.creditType });
+      return json({ ok: true, url: r.Data.SessionUrl, sessionId: r.Data.SessionId });
+    }
+    if ((m = path.match(/^\/api\/pay\/session\/([\w-]+)$/)) && method === 'GET') {
+      const s = await paySessions.get(db, m[1]);
+      if (!s) throw new HttpError(404, 'לא נמצא');
+      return json({ status: s.status, test: !!s.test, amount: s.amount, ref: s.ref });
+    }
     if (path === '/api/pay/icount/check' && method === 'POST') {
       if (icMode(env) === 'mock') throw new HttpError(400, 'iCount עוד לא מחובר (ICOUNT_MODE הוא mock).');
       return json(await services(env, db, origin, null).icount.check());

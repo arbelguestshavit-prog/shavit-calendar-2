@@ -233,6 +233,7 @@ output{font-weight:800;font-size:18px;padding-bottom:8px}
 .paylink small{display:block;color:var(--mute);font-size:13px}
 .paylink code,.session code{display:block;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 10px;margin-top:8px;font-size:13px;text-align:left}
 .session{margin-top:10px;border-top:1px dashed var(--line);padding-top:10px}
+.zcframe{display:block;width:100%;max-width:560px;height:620px;border:1px solid var(--line);border-radius:10px;background:#fff;margin-top:8px}
 .ptab{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
 .ptab th,.ptab td{border-bottom:1px solid var(--line);padding:6px;text-align:start}
 .terms{margin:0;padding-inline-start:20px;font-size:14px}

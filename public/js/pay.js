@@ -57,7 +57,7 @@ const Pay = (() => {
             <label>סכום (₪)<input type="number" id="c-amt" value="${due}" min="1" inputmode="numeric"></label>
             <label>מספר תשלומים<select id="c-n">${nums(12, 1)}</select></label>
             <label>סוג עסקה<select id="c-type">${opt(CREDIT, 1)}</select></label>
-            <label>כרטיס<select id="c-card">${cs.map(c => `<option value="${c.id}">•••• ${U.esc(c.last4)} ${U.esc(c.holder || '')}</option>`).join('')}<option value="new">כרטיס חדש (עמוד מאובטח)</option></select></label>
+            <label>כרטיס<select id="c-card">${cs.map(c => `<option value="${c.id}">•••• ${U.esc(c.last4)} ${U.esc(c.holder || '')}</option>`).join('')}<option value="new">כרטיס חדש (הקלדת פרטי אשראי)</option></select></label>
             <label>מסמך שיופק<select id="c-doc">${opt({ invrec: DOCS.invrec, receipt: DOCS.receipt }, 'invrec')}</select></label>
           </div>
           <div class="btns"><button class="pri" data-x="charge">חיוב</button></div>
@@ -179,6 +179,35 @@ const Pay = (() => {
     return true;
   }
 
+  // A new card on real data: Z-Credit's own secure card fields, shown right here in the form.
+  // The card number is typed into Z-Credit's page, never into ours. When Z-Credit confirms,
+  // the server records the payment (and the iCount invoice), and this screen picks it up.
+  let watch = null;
+  async function securePage(amt, n, type, btn) {
+    const out = root.querySelector('#c-out');
+    if (btn) btn.disabled = true;
+    let r;
+    try { r = await Store.api('POST', '/api/pay/zcredit/charge', { bookingId: B.id, amount: amt, payments: n, creditType: type }); }
+    catch (e) { if (btn) btn.disabled = false; return U.toast(e.message, 'err'); }
+    if (btn) btn.disabled = false;
+    out.innerHTML = `<div class="session">${r.test ? `<p class="msg err"><b>Z-Credit במצב ניסיון:</b> זה עמוד בדיקה של 1 ₪ ולא קשור להזמנה הזו. כאן רואים את שדות האשראי. חיוב אמיתי של ${U.money(amt)} ייפתח רק אחרי שתאשרו מעבר למצב אמיתי.</p>` : `<p>הזינו את פרטי האשראי בעמוד המאובטח של Z-Credit: ${U.money(amt)}${n > 1 ? ` ב-${n} תשלומים` : ''}.</p>`}
+      <iframe class="zcframe" src="${U.esc(r.url)}" title="עמוד תשלום מאובטח של Z-Credit" allow="payment"></iframe>
+      <p class="muted" id="c-wait">מחכה לאישור מ-Z-Credit… <a href="${U.esc(r.url)}" target="_blank" rel="noopener">פתיחה בחלון נפרד</a></p></div>`;
+    clearInterval(watch);
+    const id = B.id, started = Date.now();
+    watch = setInterval(async () => {
+      if (Date.now() - started > 15 * 60000 || !root.querySelector('#c-wait')) { clearInterval(watch); return; }
+      let s; try { s = await Store.api('GET', `/api/pay/session/${encodeURIComponent(r.sessionId)}`); } catch (e) { return; }
+      if (s.status === 'open') return;
+      clearInterval(watch);
+      if (s.status !== 'paid') { out.innerHTML = '<p class="msg err">Z-Credit לא אישר את התשלום. לא נרשם כלום.</p>'; return; }
+      if (s.test) { out.innerHTML = '<p class="msg ok">בדיקת 1 ₪ עברה ואושרה ע"י Z-Credit. את ה-1 ₪ מבטלים בממשק של Z-Credit.</p>'; return; }
+      try { await Store.pull(); } catch (e) { /* the next refresh brings it */ }
+      if (B && B.id === id) { B = Store.get(id); fill(); render(); }
+      U.toast(`התשלום של ${U.money(amt)} התקבל ונרשם`, 'ok');
+    }, 4000);
+  }
+
   async function act(x, btn) {
     const b = B;
     if (x === 'charge') {
@@ -186,6 +215,7 @@ const Pay = (() => {
       if (!(amt > 0)) return U.toast('סכום לא תקין', 'err');
       if (n > 1 && type === 1) return U.toast('לתשלומים בוחרים ״תשלומים שווים״ או ״קרדיט״', 'err');
       if (!overCheck(b, amt)) return;
+      if (cid === 'new' && Store.remote && Mock.off) return securePage(amt, n, type, btn);
       if (cid === 'new') {
         const r = await Mock.zcredit.createSession(b, amt, 'deposit');
         chargeLog('session', amt, null, r.Data.SessionId.slice(0, 10), { payments: n });

@@ -158,3 +158,30 @@ test('guest return pages exist and are public', async () => {
   assert.match((await t.call('GET', '/pay/cancel')).data, /לא הושלם/);
   t.close();
 });
+
+test('one-time charge with a new card: Z-Credit page for the manager, payment recorded on confirm', async () => {
+  const net = fakeNet();
+  const { t, b } = await rig({ ZCREDIT_MODE: 'live', ICOUNT_MODE: 'test' }, net);
+  const r = await t.call('POST', '/api/pay/zcredit/charge', { bookingId: b.id, amount: 300, payments: 3, creditType: 8 });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const sent = net.calls[0].body;
+  assert.equal(sent.CartItems[0].Amount, '300');
+  assert.deepEqual(sent.Installments, { Type: 'regular', MinQuantity: 3, MaxQuantity: 3 });
+  assert.equal((await t.call('GET', `/api/pay/session/${r.data.sessionId}`)).data.status, 'open');
+  await cb(t, r.data.sessionId);
+  assert.equal((await t.call('GET', `/api/pay/session/${r.data.sessionId}`)).data.status, 'paid');
+  const got = (await t.call('GET', `/api/bookings/${b.id}`)).data.booking;
+  assert.equal(got.payments.length, 1); assert.equal(got.payments[0].amount, 300);
+  t.close();
+});
+
+test('one-time charge in test mode opens only the 1 ₪ check page', async () => {
+  const net = fakeNet();
+  const { t, b } = await rig({ ZCREDIT_MODE: 'test' }, net);
+  const r = await t.call('POST', '/api/pay/zcredit/charge', { bookingId: b.id, amount: 300 });
+  assert.equal(r.data.test, true);
+  assert.equal(net.calls[0].body.CartItems[0].Amount, '1');
+  await cb(t, r.data.sessionId);
+  assert.equal((await t.call('GET', `/api/bookings/${b.id}`)).data.booking.payments.length, 0);
+  t.close();
+});

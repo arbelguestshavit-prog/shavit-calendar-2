@@ -72,6 +72,7 @@ export function zcreditLive({ env, db, mock, log, now = nowIso, base: siteBase =
     const base = o.base || siteBase;
     const uniqueId = o.test ? `test-${Date.now()}` : `${b.id}-${kind}-${Date.now()}`;
     const guarantee = kind === 'guarantee';
+    const n = Math.max(1, Math.min(36, +o.payments || 1));
     const body = {
       Key: key(), Local: 'He', UniqueId: uniqueId,
       SuccessUrl: `${base}/pay/ok`, CancelUrl: `${base}/pay/cancel`,
@@ -79,6 +80,7 @@ export function zcreditLive({ env, db, mock, log, now = nowIso, base: siteBase =
       PaymentType: guarantee ? 'authorize' : 'regular', CreateInvoice: 'false', ShowCart: 'false',
       AdditionalText: o.test ? 'בדיקת חיבור - צימרים שביט' : `הזמנה ${b.num || b.id}`,
       Customer: { Name: o.test ? 'בדיקת חיבור' : (b.guest.name || ''), PhoneNumber: o.test ? '' : (b.guest.phone || ''), Email: o.test ? '' : (b.guest.email || '') },
+      Installments: { Type: n > 1 ? (+o.creditType === 6 ? 'credit' : 'regular') : 'none', MinQuantity: n, MaxQuantity: n },
       CartItems: [{ Amount: String(amount), Currency: 'ILS', Name: o.test ? 'בדיקת חיבור' : guarantee ? 'כרטיס לביטחון' : 'תשלום להזמנה', Quantity: 1 }],
     };
     const r = await post(fetchImpl, `${ZC}/CreateSession`, body);
@@ -88,7 +90,7 @@ export function zcreditLive({ env, db, mock, log, now = nowIso, base: siteBase =
       throw new PayError(502, `Z-Credit לא פתח עמוד תשלום: ${(d.ReturnMessage || (r.data && r.data.ReturnMessage) || 'HTTP ' + r.status)}`);
     }
     await sessions.add(db, { sessionId: String(d.SessionId), uniqueId, bookingId: o.test ? null : b.id, kind: o.test ? 'test' : kind, amount, test: o.test });
-    return { Data: { SessionId: d.SessionId, SessionUrl: d.SessionUrl } };
+    return { Data: { SessionId: String(d.SessionId), SessionUrl: d.SessionUrl } };
   }
 
   // Ask Z-Credit what happened on a payment page.
