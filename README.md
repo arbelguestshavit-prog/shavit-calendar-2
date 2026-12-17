@@ -122,3 +122,18 @@ On a booking page, "+ הוספת יחידה נוספת להזמנה" adds a box 
 ## Beds24: real connection (off by default)
 
 `BEDS24_MODE` in `wrangler.toml`: `mock` (default, nothing sent), `read` (real reads only: `/api/channel/beds24/status`, `/api/channel/pull`; writes stay simulated), `live` (real prices/availability/bookings). Needs the encrypted Cloudflare secret `BEDS24_INVITE_CODE` (Pages > shavit-calendar > Settings > Variables and Secrets, type Secret, Production). The server trades the code once for a refresh token kept in D1 table `beds24_auth` (created automatically, never sent to the browser). Room ids: `Core.beds24` in `public/js/core.js`. Code in `server/beds24-live.js`. Turn on the Cloudflare Access lock before `live`: the channel endpoints have no login of their own.
+
+## Copying new bookings from B-On (while B-On is still in use)
+
+`POST /api/bon/pull` (behind the site login) takes `{ rows }`: the table of B-On's report
+"הזמנות" (`/reports/reservations?show_by=by_in_date&from_date=DD-MM-YYYY&to_date=DD-MM-YYYY&cancelled=1`),
+header row first, read in the manager's own logged-in browser. B-On is only read; nothing is sent to it.
+- A B-On order the calendar does not have is added (`bon-<no>`, linked units for several units,
+  "כל המתחם" = all 7 units; people spread so no unit is over its size). Cancelled new orders are skipped.
+- An order that changed in B-On since the last copy is updated (dates, unit, people, status, guest,
+  price, paid), with a line in the booking's log. The last B-On copy is kept on the booking (`bonSnap`),
+  so a change made only in the calendar stays until the order changes in B-On.
+- A linked order that changed, or whose number of units changed, is only reported (`manual`).
+- Nothing is deleted. A clash: a phone booking is refused and reported, a Booking.com one goes to parking.
+`GET /api/bon/status` shows the last copy. Code: `server/bon-pull.js`, tests `tests/bon-pull.test.mjs`.
+
