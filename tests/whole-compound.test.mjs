@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setup, Core, D } from './helpers.mjs';
 
-const WHOLE_ROOM = 772099;
+const WHOLE_ROOM = Core.beds24.rooms[0];
 const hook = (t, body) => t.call('POST', '/api/channel/beds24/webhook?s=test-secret', body);
 const pushes = log => log.filter(x => x.url.endsWith('/inventory/rooms/calendar'));
 const wholeDays = log => pushes(log).flatMap(p => p.request).filter(r => r.roomId === WHOLE_ROOM).flatMap(r => r.calendar);
@@ -38,12 +38,13 @@ test('a booking on one unit also closes "כל המתחם" at Beds24; cancelling 
 });
 
 test('without a Beds24 room for "כל המתחם" nothing is sent for it', async () => {
+  const saved = Core.beds24.rooms[0]; delete Core.beds24.rooms[0];
   const t = await setup();
   const from = allFree(await t.state());
   await hook(t, { id: 72000002, apiReference: '6660002', roomId: 772086, status: 'confirmed', arrival: from, departure: D.add(from, 1), numAdult: 2, firstName: 'Bo', lastName: 'Li' });
   const rooms = pushes(await t.log()).flatMap(p => p.request).map(r => r.roomId);
   assert.ok(rooms.length && rooms.every(Boolean), 'no push without a room id');
-  t.close();
+  t.close(); Core.beds24.rooms[0] = saved;
 });
 
 test('closing "כל המתחם" by hand closes every unit at Beds24', async () => {
@@ -126,4 +127,9 @@ test('the manager moving one unit of a whole-compound order does not move the bo
   assert.equal(sent.length, 1);
   assert.equal(sent[0].request[0].roomId, WHOLE_ROOM);
   t.close();
+});
+
+test('the "כל המתחם" room is 772793 and Beds24 bookings on it map to unit 0', () => {
+  assert.equal(Core.beds24.roomId(0, {}), 772793);
+  assert.equal(Core.beds24.unitOf(772793, {}), 0);
 });
