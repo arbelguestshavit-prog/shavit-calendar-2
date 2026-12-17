@@ -135,6 +135,16 @@ textarea{resize:vertical}
 .selbar input{width:90px}
 
 /* ---------- occupancy board ---------- */
+/* Month strip: 7 days fill the screen (4 on a phone); scroll sideways for the rest of the month. */
+.bwrap.strip{container-type:inline-size;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding-inline-start:var(--lw)}
+.board.strip{--per:7;--cw:calc((100vw - 60px - var(--lw)) / var(--per));min-width:calc(var(--lw) + var(--n) * var(--cw))}
+@supports (width:1cqw){.board.strip{--cw:calc((100cqw - var(--lw)) / var(--per))}}
+.board.strip .brow{grid-template-columns:var(--lw) repeat(var(--n),var(--cw))}
+.board.strip .bh{scroll-snap-align:start}
+.board.strip .bh.send{scroll-snap-align:none;display:flex;flex-direction:column;gap:4px;justify-content:center;padding:4px}
+.board.strip .bh.send button{font-size:13px;padding:6px 4px;min-height:36px}
+/* A stay that started before the days on screen keeps its name in view, next to the unit column. */
+.board.strip .bar{overflow:clip}.board.strip .bar span{position:sticky;inset-inline-start:calc(var(--lw) + 6px)}
 .park{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;background:var(--today);border:1px solid light-dark(#efd28a,#5a4a1d);border-radius:10px;padding:10px 14px;margin-bottom:14px;min-height:60px}
 .park>b{color:var(--ph)}
 .park.drop{outline:3px dashed var(--pri);outline-offset:2px}
@@ -350,14 +360,7 @@ pre{background:var(--head);border-radius:8px;padding:10px;font-size:12px;overflo
   .pc{min-width:100px}
   .board{--cw:64px;min-width:calc(var(--lw) + var(--n,4) * 64px)}
   .board.wide{--cw:46px;min-width:calc(var(--lw) + 31 * 46px)}
-  /* Phone month strip: 4 days fill the screen, swipe sideways for the rest of the month. */
-  .bwrap.strip{container-type:inline-size;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding-inline-start:var(--lw)}
-  .board.strip{--cw:calc((100vw - 22px - var(--lw)) / 4);min-width:calc(var(--lw) + var(--n) * var(--cw))}
-  @supports (width:1cqw){.board.strip{--cw:calc((100cqw - var(--lw)) / 4)}}
-  .board.strip .brow{grid-template-columns:var(--lw) repeat(var(--n),var(--cw))}
-  .board.strip .bh{scroll-snap-align:start}
-  .board.strip .bh.send{scroll-snap-align:none;display:flex;flex-direction:column;gap:4px;justify-content:center;padding:4px}
-  .board.strip .bh.send button{font-size:13px;padding:6px 4px;min-height:36px}
+  .board.strip{--per:4}
   .lab{padding:6px 8px}
   .lab small,.pgrid th.un small{display:none}
   .pgrid th.un{padding:8px;font-size:14px}
