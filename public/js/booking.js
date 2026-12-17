@@ -404,19 +404,25 @@ const Booking = (() => {
 
   function addonBox() {
     const b = F, cat = Store.catalog();
-    const num = (i, f, label) => `<label>${label}<input type="number" min="0" inputmode="numeric" data-k="addons.${i}.${f}" value="${U.esc(b.addons[i][f])}"></label>`;
+    // One compact row per add-on (like B-On): name | price × qty = total | remove.
+    const num = (i, f, label, cls = '') => `<input class="anum ${cls}" type="number" min="0" inputmode="numeric" data-k="addons.${i}.${f}" value="${U.esc(b.addons[i][f])}" aria-label="${label}" title="${label}">`;
+    const price = (i, f, label) => `<span class="aprice">${num(i, f, label)}<i>₪</i></span>`;
     root.querySelector('#addon-box').innerHTML = `
-      ${b.addons.length ? b.addons.map((x, i) => `
-        <div class="addon">
-          <div class="ahead"><input class="aname" data-k="addons.${i}.name" value="${U.esc(x.name)}" aria-label="שם התוספת"><output data-sum="${x.lid}"></output><button class="sm ghost" data-rm="${i}" aria-label="הסרת ${U.esc(x.name)}">הסרה</button></div>
-          <div class="fgrid sm">${x.mode === 'item'
-            ? `${num(i, 'price', 'מחיר ליחידה (₪)')}${num(i, 'qty', 'כמות')}`
-            : `${num(i, 'adult', 'מחיר למבוגר (₪)')}${num(i, 'child', 'מחיר לילד עד 12 (₪)')}${num(i, 'adults', 'מבוגרים')}${num(i, 'children', 'ילדים')}${num(i, 'days', 'מספר ' + (x.dayWord || 'ימים'))}`}</div>
-        </div>`).join('') : '<p class="muted">אין תוספות בהזמנה הזאת.</p>'}
+      ${b.addons.length ? `<div class="alist">${b.addons.map((x, i) => `
+        <div class="arow${x.mode === 'item' ? '' : ' person'}">
+          <input class="aname" data-k="addons.${i}.name" value="${U.esc(x.name)}" aria-label="שם התוספת" title="שם התוספת">
+          <span class="acalc">${x.mode === 'item'
+            ? `${price(i, 'price', 'מחיר ליחידה')}<b class="op">×</b>${num(i, 'qty', 'כמות', 'q')}`
+            : `<span class="ap"><small>מבוגר</small>${price(i, 'adult', 'מחיר למבוגר')}<b class="op">×</b>${num(i, 'adults', 'מבוגרים', 'q')}</span>
+               <span class="ap"><small>ילד</small>${price(i, 'child', 'מחיר לילד עד 12')}<b class="op">×</b>${num(i, 'children', 'ילדים', 'q')}</span>
+               <span class="ap"><b class="op">×</b>${num(i, 'days', 'מספר ' + (x.dayWord || 'ימים'), 'q')}<small>${U.esc(x.dayWord || 'ימים')}</small></span>`}</span>
+          <b class="op">=</b><output data-sum="${x.lid}"></output>
+          <button class="sm ghost arm" data-rm="${i}" aria-label="הסרת ${U.esc(x.name)}" title="הסרה">🗑</button>
+        </div>`).join('')}</div>` : '<p class="muted">אין תוספות בהזמנה הזאת.</p>'}
       <div class="addrow">
         <label>הוספת תוספת<select id="add-pick">${cat.map(a => `<option value="${U.esc(a.id)}">${U.esc(a.name)} · ${a.mode === 'item' ? U.money(a.price) : `${U.money(a.adult)} / ${U.money(a.child)} לילד`}${a.sample ? ' (לדוגמה)' : ''}</option>`).join('')}<option value="__custom">תוספת חופשית (שם ומחיר ידניים)</option></select></label>
         <button class="pri" data-add="1">הוספה</button>
-        <button class="ghost" data-cat="1">עריכת רשימת התוספות</button>
+        <button class="sm ghost" data-cat="1">עריכת הרשימה</button>
       </div>`;
   }
 

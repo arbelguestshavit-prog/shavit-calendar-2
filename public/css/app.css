@@ -188,12 +188,38 @@ label.full{margin-top:12px}
 .checks.row{display:flex;flex-wrap:wrap;gap:8px 16px;margin:0}
 fieldset{border:1px solid var(--line);border-radius:8px;margin:0 0 12px;padding:8px 12px}
 legend{font-size:14px;color:var(--mute);padding:0 4px}
-.addon{padding:10px 0;border-bottom:1px solid var(--line)}
-.ahead{display:flex;gap:10px;align-items:center}
-.ahead .aname{font-weight:700;flex:1}
-.ahead output{padding:0;white-space:nowrap}
-.addrow{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-top:12px}
-.addrow label{flex:1 1 240px}
+.alist{border:1px solid var(--line);border-radius:8px}
+.arow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px 8px;border-bottom:1px solid var(--line)}
+.arow:last-child{border-bottom:0}
+.arow input{min-height:34px;padding:4px 8px;font-size:15px}
+.arow .aname{flex:1 1 160px;width:auto;min-width:0;font-weight:600}
+.arow .acalc{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.arow .ap{display:inline-flex;align-items:center;gap:4px}
+.arow .ap small{color:var(--mute);font-size:13px}
+.arow .aprice{display:inline-flex;align-items:center;gap:2px}
+.arow .aprice i{font-style:normal;color:var(--mute);font-size:14px}
+.arow .anum{width:68px;text-align:center}
+.arow .anum.q{width:48px}
+.arow .op{color:var(--mute);font-weight:400}
+.arow output{font-size:15px;padding:0;min-width:64px;white-space:nowrap}
+.arow .arm{min-height:34px;padding:2px 8px;color:var(--bad,#c0392b)}
+.addrow{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:12px}
+.addrow label{flex:1 1 180px;min-width:0}
+@media (max-width:600px){
+  .arow{gap:4px 6px;padding:6px}
+  .arow:not(.person) .aname{flex:1 1 70px}
+  .arow.person .aname{flex-basis:100%}
+  .arow .anum{width:54px;padding:4px 2px}
+  .arow .anum.q{width:40px}
+  .arow>.op{display:none}
+  .arow .acalc{gap:4px 6px}
+  .arow .ap{gap:2px}
+  .arow.person .acalc{display:contents}
+  .arow.person .anum{width:46px}
+  .arow.person .anum.q{width:34px}
+  .arow output{min-width:0}
+  .arow .arm{padding:2px 4px}
+}
 .msg.ok{background:var(--okbg);color:var(--ok)}
 .guar{background:transparent}
 .cat input[type=number]{width:80px}
