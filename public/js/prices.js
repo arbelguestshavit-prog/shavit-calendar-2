@@ -139,16 +139,31 @@ const Prices = (() => {
     </div>`;
   }
 
+  // The 7-day view is a strip of a whole month (31 days) scrolled sideways: 4 days on the screen of a
+  // phone, 7 on a computer, units fixed at the side (as on the occupancy board).
+  const STRIP = 31;
+  const isPhone = () => matchMedia('(max-width:600px)').matches;
+  const perScreen = () => isPhone() ? 4 : 7;
+  const isStrip = () => V.days === 7;
+  let stripPos = null; // where the strip was scrolled to, kept when the screen redraws after an edit
+
   function render() {
-    const days = U.range(V.start, V.days);
+    const strip = isStrip();
+    const old = root.querySelector('.gridwrap');
+    if (strip && old && stripPos && stripPos.start === V.start) stripPos.x = old.scrollLeft;
+    const keep = strip && stripPos && stripPos.start === V.start ? stripPos.x : 0;
+    const days = U.range(V.start, strip ? STRIP : V.days);
     const t = U.today();
     const nPend = Object.keys(V.pending).length;
     const head = days.map(d => {
       const h = U.holiday(d);
       return `<th class="${d === t ? 'today' : ''}${U.dow(d) >= 5 ? ' we' : ''}"><b>${V.days > 7 ? U.DAYS_SHORT[U.dow(d)] + ' ' + U.dm(d) : U.dayLabel(d)}</b>${d === t || h ? `<small>${[h, d === t ? 'היום' : ''].filter(Boolean).join(' · ')}</small>` : ''}</th>`;
     }).join('');
-    const rows = [...Store.UNITS, Store.WHOLE].map(u =>
-      `<tr class="${u.id === 0 ? 'whole' : ''}"><th class="un" scope="row"><b>${U.esc(u.name)}</b><small>${U.esc(u.type)}</small></th>${days.map(d => cell(u.id, d)).join('')}</tr>`).join('');
+    const rowUnits = [...Store.UNITS, Store.WHOLE];
+    // The end of the strip: one tall cell beside all the rows with "next month" and "today".
+    const endCell = `<td class="send" rowspan="${rowUnits.length}"><button data-nav="1">לחודש הבא ←</button><button class="ghost" data-nav="0">היום</button></td>`;
+    const rows = rowUnits.map((u, ri) =>
+      `<tr class="${u.id === 0 ? 'whole' : ''}"><th class="un" scope="row"><b>${U.esc(u.name)}</b><small>${U.esc(u.type)}</small></th>${days.map(d => cell(u.id, d)).join('')}${strip && ri === 0 ? endCell : ''}</tr>`).join('');
 
     root.innerHTML = `
       <div class="ph"><h1>מחירים וזמינות</h1><p>כל היחידות לפי ימים. המחירים כוללים מע״מ.${Mock.off ? '' : ' נתונים לדוגמה בלבד.'}</p></div>
@@ -159,9 +174,9 @@ const Prices = (() => {
           <button data-plan="booking" class="${V.plan === 'booking' ? 'on' : ''}">מחיר בוקינג</button>
         </div>
         <div class="nav">
-          <button data-nav="-1">${V.days > 7 ? 'חודש קודם' : 'שבוע קודם'}</button>
-          <label class="range"><span>${U.DAYS[U.dow(days[0])]} ${U.dm(days[0])} עד ${U.DAYS[U.dow(days.at(-1))]} ${U.dmy(days.at(-1))}</span><input type="date" id="p-start" value="${V.start}" aria-label="מתאריך"></label>
-          <button data-nav="1">${V.days > 7 ? 'חודש הבא' : 'שבוע הבא'}</button>
+          ${strip && !isPhone() ? '<button data-step="-1">שבוע קודם</button>' : ''}<button data-nav="-1">חודש קודם</button>
+          <label class="range"><span id="p-rng">${U.DAYS[U.dow(days[0])]} ${U.dm(days[0])} עד ${U.DAYS[U.dow(days.at(-1))]} ${U.dmy(days.at(-1))}</span><input type="date" id="p-start" value="${V.start}" aria-label="מתאריך"></label>
+          <button data-nav="1">חודש הבא</button>${strip && !isPhone() ? '<button data-step="1">שבוע הבא</button>' : ''}
         </div>
         <div class="seg" role="group" aria-label="טווח">
           <button data-days="7" class="${V.days === 7 ? 'on' : ''}">7 ימים</button>
@@ -172,8 +187,8 @@ const Prices = (() => {
           <button class="save" data-act="save">שמירה${nPend ? ` (${nPend})` : ''}</button>
         </div>
       </div>
-      <div class="scroll gridwrap"><table class="pgrid ${V.days > 7 ? 'wide' : ''} ${V.multi ? 'multi' : ''}">
-        <thead><tr><th class="un">יחידה</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="scroll gridwrap${strip ? ' strip' : ''}"><table class="pgrid ${V.days > 7 || (strip && isPhone()) ? 'wide' : ''} ${V.multi ? 'multi' : ''}${strip ? ' strip' : ''}" style="--n:${days.length + (strip ? 1 : 0)}">
+        <thead><tr><th class="un">יחידה</th>${head}${strip ? '<th class="send"></th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>
       <div class="below">
         <button class="out" data-act="bulk">עדכון גורף</button>
         <button class="out" data-act="periods">מחירונים בין תאריכים</button>
@@ -187,6 +202,39 @@ const Prices = (() => {
         <span><i class="av g">1</i> פנוי למכירה</span><span><i class="av r">0</i> תפוס</span><span><i class="av k">0</i> סגור למכירה</span>
         <span><i class="sw chg"></i> שינוי שעוד לא נשמר</span><span>מינ׳/מקס׳ = מינימום/מקסימום לילות לכניסה ביום הזה</span><span class="muted">${Store.remote && Store.channel && Store.channel.mode === 'live' ? '״שמירה״ שולחת את השינויים ל-Beds24. מחובר ל-Beds24, עדיין לא לבוקינג' : '״שמירה״ שולחת את השינויים גם לבוקינג (כרגע מדומה)'}</span>
       </div>`;
+    if (strip) armStrip(days, keep);
+  }
+  function armStrip(days, keep) {
+    const w = root.querySelector('.gridwrap'), rng = root.querySelector('#p-rng');
+    stripPos = { start: V.start, x: keep };
+    if (keep) w.scrollLeft = keep;
+    let raf = 0;
+    const show = () => {
+      raf = 0;
+      stripPos = { start: V.start, x: w.scrollLeft };
+      const cell = w.querySelector('thead th:not(.un)'), cw = cell ? cell.getBoundingClientRect().width : 0;
+      if (!cw || !rng) return;
+      const i = Math.max(0, Math.min(days.length - 1, Math.round(Math.abs(w.scrollLeft) / cw)));
+      const j = Math.min(days.length - 1, i + perScreen() - 1);
+      rng.textContent = `${U.DAYS[U.dow(days[i])]} ${U.dm(days[i])} עד ${U.DAYS[U.dow(days[j])]} ${U.dmy(days[j])}`;
+    };
+    w.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(show); }, { passive: true });
+    show();
+  }
+  // "שבוע הבא/קודם" on a computer: slide one screen (7 days); past the end, the next/previous month.
+  function stepStrip(dir) {
+    const w = root.querySelector('.gridwrap'), cell = w && w.querySelector('thead th:not(.un)');
+    if (!cell) return;
+    const rtl = getComputedStyle(w).direction === 'rtl';
+    const cw = cell.getBoundingClientRect().width, max = w.scrollWidth - w.clientWidth, at = Math.abs(w.scrollLeft);
+    if (dir > 0 && at >= max - 2) { stripPos = null; V.start = U.add(V.start, STRIP); render(); return; }
+    if (dir < 0 && at <= 2) {
+      stripPos = null; V.start = U.add(V.start, -STRIP); render();
+      const w2 = root.querySelector('.gridwrap'); w2.scrollLeft = (rtl ? -1 : 1) * (w2.scrollWidth - w2.clientWidth);
+      return;
+    }
+    const target = Math.max(0, Math.min(max, Math.round(at / cw) * cw + dir * 7 * cw));
+    w.scrollTo({ left: rtl ? -target : target, behavior: 'smooth' });
   }
 
   function selBar() {
@@ -343,7 +391,8 @@ const Prices = (() => {
       if (b) {
         if (b.dataset.plan) { V.plan = b.dataset.plan; render(); }
         else if (b.dataset.days) { V.days = +b.dataset.days; render(); }
-        else if (b.dataset.nav) { V.start = b.dataset.nav === '0' ? U.today() : U.add(V.start, +b.dataset.nav * V.days); render(); }
+        else if (b.dataset.step) stepStrip(+b.dataset.step);
+        else if (b.dataset.nav) { stripPos = null; V.start = b.dataset.nav === '0' ? U.today() : U.add(V.start, +b.dataset.nav * (isStrip() ? STRIP : V.days)); render(); }
         else if (b.dataset.act === 'save') saveAll();
         else if (b.dataset.act === 'discard') { V.pending = {}; render(); U.toast('השינויים בוטלו'); }
         else if (b.dataset.act === 'bulk') bulkDialog();
