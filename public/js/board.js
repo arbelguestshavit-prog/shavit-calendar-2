@@ -37,7 +37,6 @@ const Board = (() => {
       return `<div class="mc${d === t ? ' today' : ''}" style="grid-column:${i + 2}">${list.map(b => `<button class="meal" data-open="${b.id}">${mealText(b)}</button>`).join('')}</div>`;
     }).join('');
     const stats = days.map(d => Store.dayStats(d));
-    const occ = stats.map((s, i) => `<div class="st${days[i] === t ? ' today' : ''}" style="grid-column:${i + 2}"><b>${s.occ}/7</b><span>${V.days > 7 ? '' : ' · '}${s.pct}%</span></div>`).join('');
     const ppl = stats.map((s, i) => `<div class="st ppl${days[i] === t ? ' today' : ''}" style="grid-column:${i + 2}">${s.people}</div>`).join('');
     const notes = days.map((d, i) => `<div class="nt${d === t ? ' today' : ''}" style="grid-column:${i + 2}"><textarea data-note="${d}" aria-label="הערות ${U.dayLabel(d)}" placeholder="+">${U.esc(S.notes[d] || '')}</textarea></div>`).join('');
     const parked = S.bookings.filter(b => Store.active(b) && b.kind === 'stay' && !b.unit);
@@ -68,7 +67,6 @@ const Board = (() => {
         <div class="brow head" ${cols}><div class="lab">יחידה</div>${head}</div>
         ${unitRows}
         <div class="brow meals" ${cols}><div class="lab"><b>ללא לינה</b><button class="plus" data-meal="1" aria-label="הזמנת ארוחות בלי לינה">+</button></div>${meals}</div>
-        <div class="brow stats" ${cols}><div class="lab">תפוסה</div>${occ}</div>
         <div class="brow stats" ${cols}><div class="lab">אנשים במתחם</div>${ppl}</div>
         <div class="brow notes" ${cols}><div class="lab">הערות היום</div>${notes}</div>
       </div></div>
