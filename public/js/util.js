@@ -13,7 +13,8 @@ const U = (() => {
   const dm = s => { const d = parse(s); return `${d.getDate()}.${d.getMonth() + 1}`; };
   const dmy = s => { const d = parse(s); return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`; };
   const dayLabel = s => `${DAYS[dow(s)]} ${dm(s)}`;
-  const money = n => '₪' + (Math.round(Number(n) || 0) || 0).toLocaleString('en-US'); // `|| 0` turns -0 into 0, never "-₪0"
+  // Whole shekels as before; agorot only when there are any (e.g. a VAT-free price 449.15). `|| 0` turns -0 into 0, never "-₪0".
+  const money = n => { const v = (Math.round((Number(n) || 0) * 100) / 100) || 0; return '₪' + v.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 }); };
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const now = () => { const d = new Date(); return `${dmy(iso(d))} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   const uid = p => p + Math.random().toString(36).slice(2, 8);

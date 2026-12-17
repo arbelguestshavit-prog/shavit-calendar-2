@@ -6,7 +6,7 @@ const App = (() => {
   function dialog(title, body, buttons = []) {
     const dl = document.createElement('dialog');
     dl.className = 'dlg';
-    dl.innerHTML = `<form method="dialog"><header><h2>${U.esc(title)}</h2><button class="x" value="x" aria-label="סגירה">×</button></header>
+    dl.innerHTML = `<form method="dialog" novalidate><header><h2>${U.esc(title)}</h2><button class="x" value="x" aria-label="סגירה">×</button></header>
       <div class="dbody">${body}</div>
       <footer>${buttons.map((b, i) => `<button type="button" class="${b.cls || ''}" data-i="${i}">${U.esc(b.label)}</button>`).join('')}<button value="x" class="ghost">סגירה</button></footer></form>`;
     document.body.appendChild(dl);

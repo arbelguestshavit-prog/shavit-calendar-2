@@ -50,16 +50,17 @@ const Pay = (() => {
   // Every dialog of this screen says plainly when it is practice.
   const dialog = (title, body, btns) => App.dialog(PR ? `${title} · תרגול` : title, (PR ? '<p class="practice-tag">מצב תרגול: שום דבר לא נשמר ולא נשלח</p>' : '') + body, btns);
   const confirmDlg = (title, text, label, fn) => dialog(title, `<p>${text}</p>`, [{ label, cls: 'danger', fn: async () => { await fn(); return true; } }]);
-  // Quick amounts: a deposit (the booking's %, or 30% when it has none), half and all of the balance.
+  // Quick amounts: the deposit (greyed when the booking has none or it is paid), half and all of the balance.
   function quick(b, target) {
     const t = Store.totals(b), bal = Math.max(0, t.balance), out = [];
-    const pct = +b.depositPct > 0 ? +b.depositPct : 30;
-    const dep = +b.depositPct > 0 ? t.depositDue : Math.max(0, Math.round(t.total * pct / 100) - t.paid);
-    if (dep > 0 && dep < bal) out.push([dep, `מקדמה ${pct}% (${U.money(dep)})`]);
+    const pct = +b.depositPct || 0, dep = Math.min(t.depositDue, bal);
+    out.push(pct <= 0 ? [0, 'מקדמה · לא הוגדרה מקדמה', true] : dep > 0 ? [dep, `מקדמה ${pct}% (${U.money(dep)})`] : [0, `מקדמה ${pct}% · כבר שולמה`, true]);
     if (bal > 1) out.push([Math.round(bal / 2), `חצי מהיתרה (${U.money(Math.round(bal / 2))})`]);
     if (bal > 0) out.push([bal, `כל היתרה (${U.money(bal)})`]);
-    return out.length ? `<div class="btns quick"><span class="muted">סכום מהיר:</span>${out.map(([v, l]) => `<button type="button" class="sm" data-amt="${v}" data-to="${target}">${l}</button>`).join('')}</div>` : '';
+    return out.length ? `<div class="btns quick"><span class="muted">סכום מהיר:</span>${out.map(([v, l, off]) => off ? `<button type="button" class="sm" disabled title="${l}">${l}</button>` : `<button type="button" class="sm" data-amt="${v}" data-to="${target}">${l}</button>`).join('')}</div>` : '';
   }
+  // The request form's top line, matching the expiry chosen below it.
+  const expText = k => `שולחים לאורח לינק. כל פתיחה יוצרת עמוד תשלום חדש${k === 'none' ? ', והלינק לא פג.' : `, והלינק עובד ${k === 'arrival' ? 'עד יום ההגעה' : `${EXPIRY[k]} מהשליחה`}. אחר כך הוא נסגר.`}`;
   // After a payment: how much is left, said plainly.
   function leftText(b) {
     const t = Store.totals(b);
@@ -79,6 +80,10 @@ const Pay = (() => {
     Store.keep(B); Store.save();
     render();
   }
+  // Card money that went through the terminal (ref ZC-), and the same figure counted from the charges log.
+  const r2 = n => Math.round(n * 100) / 100;
+  const ccPaid = b => r2((b.payments || []).filter(p => /^ZC-/.test(p.ref || '')).reduce((t, p) => t + p.amount, 0));
+  const logNet = b => r2((b.charges || []).filter(c => c.ok !== false).reduce((t, c) => t + (c.kind === 'charge' || c.kind === 'capture' ? +c.amount || 0 : c.kind === 'refund' ? -(+c.amount || 0) : 0), 0));
   function chargeLog(kind, amount, card, ref, extra = {}) {
     B.charges.push(Object.assign({ id: U.uid('ch'), at: U.now(), kind, amount, last4: card ? card.last4 : '', ref: ref || '', ok: true }, extra));
   }
@@ -147,7 +152,7 @@ const Pay = (() => {
           <div id="v-out"></div>
         </section>`,
       request: `<section class="card"><h2>בקשה לביצוע תשלום</h2>
-          <p class="muted">שולחים לאורח לינק קבוע. כל פתיחה יוצרת עמוד תשלום חדש, אז הלינק לא פג.</p>
+          <p class="muted" id="r-exptext">${expText(b.kind === 'stay' && b.from > U.today() ? 'arrival' : '3')}</p>
           <div class="fgrid">
             <label>שם<input id="r-name" value="${U.esc(b.guest.name)}"></label>
             <label>טלפון<input id="r-phone" dir="ltr" value="${U.esc(b.guest.phone)}"></label>
@@ -187,7 +192,7 @@ const Pay = (() => {
         </p>${!PR && Mock.off ? '<button class="practice-btn" data-x="practice-on">🧪 מצב תרגול: לנסות תשלומים בלי לשמור ובלי לשלוח</button>' : ''}</div>
       <div class="kpis paykpi">
         <div><small>סה״כ להזמנה</small><b>${U.money(t.total)}</b></div>
-        <div><small>שולם</small><b class="ok">${U.money(t.paid)}</b></div>
+        <div><small>שולם</small><b class="ok">${U.money(t.paid)}</b>${ccPaid(b) ? `<small>מתוכם באשראי ${U.money(ccPaid(b))}</small>` : ''}</div>
         <div class="kbal"><small>${t.balance < 0 ? 'תשלום יתר' : 'יתרה'}</small><b class="${t.balance !== 0 ? 'bad' : 'ok'}">${U.money(Math.abs(t.balance))}</b>${t.balance < 0 ? '<small class="bad">צריך להחזיר לאורח</small>' : ''}${b.balanceOnArrival && t.balance > 0 ? '<small>תשולם בהגעה</small>' : ''}</div>
         <div><small>${t.depositDue > 0 ? 'חסרה מקדמה' : 'מקדמה'}</small><b class="${t.depositDue > 0 ? 'bad' : ''}">${U.money(t.depositDue > 0 ? t.depositDue : t.deposit)}</b></div>
         ${openHolds(b).length ? `<div><small>מסגרת תפוסה</small><b>${U.money(openHolds(b).reduce((x, h) => x + h.amount, 0))}</b><small>לא חויבה</small></div>` : ''}
@@ -206,6 +211,7 @@ const Pay = (() => {
       ${PANEL ? `<div class="paypanel" id="paypanel">${P[PANEL]}</div>` : ''}
 
       <section class="card"><h2>כרטיסים שמורים</h2>
+        ${PR ? '<div class="btns"><button class="sm" data-x="samplecard">הוספת כרטיס דוגמה שמור</button></div>' : ''}
         ${cs.length ? `<div class="scroll"><table class="ptab stack"><thead><tr><th>כרטיס</th><th>בעל הכרטיס</th><th>תוקף</th><th>נשמר</th><th>פעולות</th></tr></thead><tbody>
           ${cs.map(c => `<tr><td>${U.esc(c.brand || '')} •••• ${U.esc(c.last4)}${c.guarantee ? ' <small>(ביטחון)</small>' : ''}</td><td>${U.esc(c.holder || b.guest.name)}${openHolds(b).filter(h => h.last4 === c.last4).map(h => `<div class="holdrow"><span class="tag pend">מסגרת תפוסה ${U.money(h.amount)}</span><button class="sm" data-hold="capture" data-id="${h.id}">חיוב מהמסגרת</button><button class="sm ghost" data-hold="release" data-id="${h.id}">שחרור</button></div>`).join('')}${c.idNo ? ` <small>ת״ז ${U.esc(c.idNo)}</small>` : ''}</td><td dir="ltr">${U.esc(String(c.exp || '').replace(/^(\d\d)(\d\d)$/, '$1/$2'))}</td><td>${U.esc(c.at || '')}</td>
             <td class="btns"><button class="sm" data-card="charge" data-id="${c.id}">חיוב</button><button class="sm" data-card="hold" data-id="${c.id}">תפיסת מסגרת</button><button class="sm ghost" data-card="refund" data-id="${c.id}">זיכוי</button>${c.guarantee ? '' : `<button class="sm ghost" data-card="del" data-id="${c.id}">מחיקה</button>`}</td></tr>`).join('')}
@@ -235,7 +241,7 @@ const Pay = (() => {
         ${b.charges.length ? `<div class="scroll"><table class="ptab stack"><thead><tr><th>מתי</th><th>פעולה</th><th>סכום</th><th>כרטיס</th><th>אסמכתא</th><th></th></tr></thead><tbody>
           ${b.charges.slice().reverse().map(c => `<tr><td>${U.esc(c.at)}</td><td>${KIND[c.kind] || c.kind}${c.payments > 1 ? ` · ${c.payments} תשלומים` : ''}${c.ok === false ? ` · <b class="bad">נכשל: ${U.esc(c.reason || '')}</b>` : ''}</td><td>${c.amount ? U.money(c.amount) : ''}</td><td>${c.last4 ? '•••• ' + U.esc(c.last4) : ''}</td><td dir="ltr">${U.esc(c.ref)}</td>
             <td>${c.kind === 'hold' && !c.closed ? `<button class="sm" data-hold="capture" data-id="${c.id}">חיוב מהמסגרת</button><button class="sm ghost" data-hold="release" data-id="${c.id}">שחרור</button>` : c.closed ? `<small>${U.esc(c.closed)}</small>` : ''}</td></tr>`).join('')}
-        </tbody></table></div>` : '<p class="muted">עוד אין פעולות אשראי בהזמנה הזאת.</p>'}
+        </tbody></table></div>${(() => { const n = logNet(b), c = ccPaid(b); return `<p class="logsum ${n === c ? 'ok' : 'bad'}">סה״כ ביומן (חיובים פחות זיכויים): <b>${U.money(n)}</b> · שולם באשראי בהזמנה: <b>${U.money(c)}</b>${n === c ? ' ✓ תואם' : ' ✗ לא תואם'}</p>`; })()}` : '<p class="muted">עוד אין פעולות אשראי בהזמנה הזאת.</p>'}
       </section>
 
       ${PR ? '' : IcountUI.section(b)}`;
@@ -582,13 +588,14 @@ const Pay = (() => {
         <label>על שם<input id="sw-name" value="${U.esc(inv.toName || b.guest.name || '')}"></label>
         <label>ת״ז / ח״פ<input id="sw-id" value="${U.esc(inv.idNo || '')}" inputmode="numeric"></label>
         <label>מע״מ<select id="sw-vat">${opt({ 0: 'כולל מע״מ 18%', 1: 'פטור ממע״מ (תייר)' }, exempt0 ? 1 : 0)}</select></label>
-        <label>סכום החשבונית החדשה (₪)<input type="number" id="sw-amt" value="${inv.amount}" max="${inv.amount}"></label>
+        <label>סכום החשבונית החדשה (₪)<input type="number" id="sw-amt" value="${inv.amount}" max="${inv.amount}" step="0.01"></label>
         <label class="full">תיאור<input id="sw-desc" value="${U.esc(inv.description || '')}"></label>
       </div>
-      <div id="sw-gap"></div><div id="sw-out"></div>`, [{ label: 'החלפה', cls: 'pri', fn: async () => {
+      <div id="sw-vatbox"></div><div id="sw-gap"></div><div id="sw-out"></div>`, [{ label: 'החלפה', cls: 'pri', fn: async () => {
         const q = x => dl.querySelector(x), out = q('#sw-out'), amt = +q('#sw-amt').value;
         if (!(amt > 0) || amt > inv.amount) { out.innerHTML = `<p class="msg err">הסכום צריך להיות בין 1 ל-${U.money(inv.amount)}. הכסף לא השתנה, אז החשבונית החדשה לא יכולה להיות גבוהה יותר.</p>`; return false; }
         const toName = q('#sw-name').value.trim(); if (!toName) { out.innerHTML = '<p class="msg err">חסר שם.</p>'; return false; }
+        const markB = q('#sw-mark') && q('#sw-mark').checked;
         const idNo = q('#sw-id').value.trim(), vatExempt = q('#sw-vat').value === '1', description = q('#sw-desc').value.trim() || inv.description, back = q('#sw-back') && q('#sw-back').checked;
         const mk = async (doctype, amount, extra) => {
           if (PR && b === B) return Object.assign({ id: U.uid('i'), doctype, amount, at: U.now(), docnum: 'תרגול-' + (++PR.docs), url: '', practice: true }, extra);
@@ -605,18 +612,28 @@ const Pay = (() => {
         let msg = `${DOCS[inv.doctype]} ${inv.docnum} בוטלה בחשבונית זיכוי ${cn.docnum} והוחלפה ב${DOCS[nw.doctype]} ${nw.docnum} (הכסף נשאר${amt < inv.amount ? `, הפרש ${U.money(inv.amount - amt)}` : ''})`;
         if (amt < inv.amount && back) {
           // The difference goes back on the payment of this row (a terminal charge back to its card).
-          const d = Math.min(inv.amount - amt, refundable(b, p)), card = isTerminal(p) || (/אשראי/.test(p.method) && p.last4);
+          const d = r2(Math.min(inv.amount - amt, refundable(b, p))), card = isTerminal(p) || (/אשראי/.test(p.method) && p.last4);
           let ref = '';
           if (card && !(Mock.off && !PR)) { const r = await M().zcredit.chargeToken({ last4: p.last4 }, d, { kind: 'refund', refOrig: p.ref }); chargeLog('refund', d, { last4: p.last4 }, r.ReferenceNumber); ref = 'ZC-' + r.ReferenceNumber; }
           b.payments.push({ id: U.uid('p'), at: U.now(), amount: -d, method: card ? 'זיכוי אשראי' : `החזר ב${p.method}`, ref, of: p.id, note: `הפרש מהחלפת ${DOCS[inv.doctype]} ${inv.docnum}`, last4: card ? p.last4 : '' });
           msg += ` · הוחזרו ${U.money(d)} ${card ? 'לכרטיס ' + p.last4 : 'ב' + p.method}`;
         }
+        if (markB && !!b.vatExempt !== vatExempt) { b.vatExempt = vatExempt; msg += vatExempt ? ' · ההזמנה סומנה כתייר פטור ממע״מ' : ' · בוטל סימון התייר בהזמנה'; }
         persist(msg + (PR ? ' (תרגול)' : ' (מדומה)'));
         toast(`הוחלפה: ${DOCS[nw.doctype]} ${nw.docnum}${PR ? ' (תרגול)' : ''}`, 'ok');
         return true;
       } }]);
-    const gap = () => { const a = +dl.querySelector('#sw-amt').value, d = inv.amount - a, box = dl.querySelector('#sw-gap');
-      box.innerHTML = a > 0 && d > 0 ? `<p class="msg warn">הפרש להחזר: <b>${U.money(d)}</b></p><label class="chk"><input type="checkbox" id="sw-back" checked> להחזיר את ההפרש עכשיו ${isTerminal(p) || p.last4 ? `לכרטיס •••• ${U.esc(p.last4)}` : `ב${U.esc(p.method)}`}</label>` : ''; };
+    const gap = () => { const a = +dl.querySelector('#sw-amt').value, d = r2(inv.amount - a), box = dl.querySelector('#sw-gap');
+      box.innerHTML = a > 0 && r2(d) > 0 ? `<p class="msg warn">הפרש להחזר: <b>${U.money(d)}</b></p><label class="chk"><input type="checkbox" id="sw-back" checked> להחזיר את ההפרש עכשיו ${isTerminal(p) || p.last4 ? `לכרטיס •••• ${U.esc(p.last4)}` : `ב${U.esc(p.method)}`}</label>` : ''; };
+    // VAT: a choice of amount in one press, and whether the whole booking follows.
+    const vatBox = () => {
+      const ex = dl.querySelector('#sw-vat').value === '1', box = dl.querySelector('#sw-vatbox'), net0 = r2(inv.amount / 1.18);
+      const amtBtns = ex && !exempt0 ? `<div class="btns"><span class="muted">הסכום:</span><button type="button" class="sm" data-swamt="${inv.amount}">אותו סכום, בלי מע״מ (${U.money(inv.amount)})</button><button type="button" class="sm" data-swamt="${net0}">להוריד את המע״מ (${U.money(net0)})</button></div>` : '';
+      const mark = ex !== !!b.vatExempt ? `<label class="chk"><input type="checkbox" id="sw-mark" ${ex ? 'checked' : ''}> ${ex ? 'לסמן את כל ההזמנה כתייר פטור ממע״מ? (סה״כ ההזמנה והיתרה יתעדכנו)' : 'לבטל את סימון התייר בהזמנה? (סה״כ ההזמנה יחזור לכלול מע״מ)'}</label>` : '';
+      box.innerHTML = amtBtns + mark;
+    };
+    dl.addEventListener('change', e => { if (e.target.id === 'sw-vat') vatBox(); });
+    dl.addEventListener('click', e => { const x = e.target.closest('[data-swamt]'); if (x) { dl.querySelector('#sw-amt').value = x.dataset.swamt; gap(); } });
     dl.addEventListener('input', e => { if (e.target.id === 'sw-amt') gap(); });
     const pv = dl.querySelector('[data-pdoc]'); if (pv) pv.addEventListener('click', () => docView(inv));
   }
@@ -658,6 +675,13 @@ const Pay = (() => {
     if (x === 'practice-off') { const id = B.id; PR = null; B = Store.get(id); PANEL = null; render(); toast('יצאת מהתרגול. ההזמנה חזרה למצבה האמיתי', 'ok'); return; }
     if (x === 'refund') { refundDialog(+btn.dataset.i); return; }
     if (x === 'swap') { swapDialog(+btn.dataset.i); return; }
+    if (x === 'samplecard') { // practice only: a saved sample card without any form
+      if (!PR) return;
+      const n = (B.cards || []).length, last4 = ['4580', '1111', '2222', '3333'][n % 4];
+      const c = { id: U.uid('c'), token: 'tok_practice_' + U.uid(''), last4, exp: '1229', holder: B.guest.name, idNo: B.guest.idNo || '', brand: 'Visa', at: U.now() };
+      (B.cards ||= []).push(c); chargeLog('verify', 0, c, '');
+      persist(`נוסף כרטיס דוגמה שמור ${last4} (תרגול)`); toast(`כרטיס דוגמה •••• ${last4} נשמר (תרגול)`, 'ok'); return;
+    }
     if (x === 'pedit') { editPay(+btn.dataset.i); return; }
     if (x === 'pdel') { delPay(+btn.dataset.i); return; }
     if (x === 'docall') { docAllDialog(); return; }
@@ -989,6 +1013,7 @@ const Pay = (() => {
       if (B && location.hash !== '#pay-' + B.id && pendingIdx(B).length && demoMode()) U.toast(`${PR ? 'בתרגול: ' : ''}נשארו ${pendingIdx(B).length} תשלומים בלי חשבונית בהזמנה של ${B.guest.name}`, 'err');
       if (B && location.hash !== '#pay-' + B.id) { if (PR) { PR = null; B = Store.get(B.id) || B; } document.body.classList.remove('practicing'); }
     });
+    root.addEventListener('change', e => { if (e.target.id === 'r-exp') { const t = root.querySelector('#r-exptext'); if (t) t.textContent = expText(e.target.value); } });
     root.addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b || b.disabled) return;
       if (B && !PR) B = Store.get(B.id) || B; // fresh data may have replaced the state since the screen opened
