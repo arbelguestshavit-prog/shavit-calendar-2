@@ -333,6 +333,8 @@
      Room ids of the Beds24 trial account (property 375079 "צימרים שביט", created 2026-12-15).
      settings.beds24Rooms can override them per unit. */
   const BEDS24_PROPERTY = 375079;
+  /* Unit 0 is "כל המתחם": an eighth Beds24 room sold on Booking.com/Airbnb as one listing.
+     Until that room exists (or settings.beds24Rooms[0] names it) nothing is sent for it. */
   const BEDS24_ROOMS = { 1: 772086, 2: 772087, 3: 772088, 4: 772089, 5: 772090, 6: 772091, 7: 772092 };
   const beds24 = {
     propertyId: BEDS24_PROPERTY,
@@ -390,9 +392,86 @@
     return todo.length;
   }
 
-  function channelImport(st, m, { newId, nowIso, nowText, depositPct = 0 }) {
+  function channelImport(st, m, opts) {
+    const same = x => (m.beds24Id && x.beds24Id === m.beds24Id) || (m.extRef && x.extRef === m.extRef);
+    const mine = st.bookings.filter(same);
+    // "כל המתחם" (unit 0) takes all seven units; a whole-compound order that moved to a single room shrinks back.
+    if (m.unit === 0 || (m.status === 'cancelled' && mine.some(x => x.whole))) return channelImportWhole(st, m, mine, opts);
+    if (mine.length > 1 || (mine[0] && mine[0].whole)) {
+      const keep = mine.find(x => x.unit === m.unit) || mine[0];
+      for (const x of mine) {
+        if (x === keep) continue;
+        if (x.status !== 'cancelled') { x.status = 'cancelled'; x.log = (x.log || []).concat({ at: opts.nowText, text: 'ההזמנה בבוקינג כבר לא על כל המתחם: היחידה הזו שוחררה' }); }
+      }
+      for (const x of mine) { delete x.whole; delete x.wholeUnit; x.groupId = null; }
+      const r = channelImportOne(st, m, keep, opts);
+      return Object.assign(r, { bookings: mine, action: r.action === 'unchanged' ? 'updated' : r.action });
+    }
+    return channelImportOne(st, m, mine[0], opts);
+  }
+
+  /* A whole-compound order from the channel: seven linked bookings (same groupId), one per unit.
+     All or nothing: if even one unit is taken, no unit is held and the whole order waits in parking. */
+  function channelImportWhole(st, m, group, { newId, nowIso, nowText, depositPct = 0 }) {
     const C = make(() => st);
-    let b = st.bookings.find(x => (m.beds24Id && x.beds24Id === m.beds24Id) || (m.extRef && x.extRef === m.extRef));
+    const snap = () => JSON.stringify(group.map(b => [b.unit, b.from, b.to, b.status, b.adults, b.children]));
+    const before = group.length ? snap() : null;
+    if (!group.length && m.status === 'cancelled') return { action: 'ignored', reason: 'ביטול של הזמנה שלא קיימת אצלנו', bookings: [] };
+    const groupId = (group.find(b => b.groupId) || {}).groupId || newId('grp');
+    // Each booking of the order stands for one unit (wholeUnit), also while it waits in parking.
+    const used = new Set();
+    for (const b of group) { const w = b.wholeUnit || b.unit; if (w && !used.has(w)) { b.wholeUnit = w; used.add(w); } else delete b.wholeUnit; }
+    for (const b of group) if (!b.wholeUnit) { const u = UNITS.find(x => !used.has(x.id)); if (u) { b.wholeUnit = u.id; used.add(u.id); } }
+    for (const u of UNITS) if (!used.has(u.id)) {
+      const b = { id: newId('b'), kind: 'stay', source: 'booking', status: 'confirmed', notes: '', priceOverride: null, depositPct, addons: [], payments: [], card: null, cardRequest: null, invoices: [], signature: null,
+        reminders: { confirm: false, deposit: false, arrival: true, checkin: true, review: false }, log: [], payToken: newId('t') + newId('') + newId(''), createdAt: nowIso, wholeUnit: u.id };
+      st.bookings.push(b); group.push(b); used.add(u.id);
+    }
+    group.sort((a, b) => a.wholeUnit - b.wholeUnit);
+    // Guests spread over the units up to each unit's maximum (adults first).
+    let ad = +m.adults || 0, ch = +m.children || 0;
+    const heads = group.map((b, i) => {
+      const max = (UNITS.find(u => u.id === b.wholeUnit) || {}).max || 2, rest = group.length - i;
+      const a = Math.min(max, ad, Math.ceil(ad / rest)); ad -= a;
+      const c = Math.min(max - a, ch, Math.ceil(ch / rest)); ch -= c;
+      return { adults: a, children: c };
+    });
+    if (ad || ch) { heads[0].adults += ad; heads[0].children += ch; }
+    for (const [i, b] of group.entries()) {
+      Object.assign(b, { beds24Id: m.beds24Id, extRef: m.extRef, from: m.from, to: m.to, adults: heads[i].adults, children: heads[i].children, status: m.status, groupId, whole: true });
+      b.guest = Object.assign({}, b.guest || {}, Object.fromEntries(Object.entries(m.guest).filter(([, v]) => v)));
+      if (m.channelNotes) b.notes = m.channelNotes;
+    }
+    // The price the guest saw on the channel, split by each unit's own price for those nights.
+    if (m.channelPrice != null) {
+      const ds = dates.range(m.from, dates.diff(m.from, m.to));
+      const own = group.map(b => ds.reduce((s, d) => s + C.price('booking', b.wholeUnit, d), 0)), sum = own.reduce((s, v) => s + v, 0);
+      let left = +m.channelPrice;
+      group.forEach((b, i) => { const v = i === group.length - 1 ? left : Math.round(sum ? m.channelPrice * own[i] / sum : m.channelPrice / group.length); b.priceOverride = v; left -= v; });
+    }
+    let overbooked = false, clash = null;
+    if (m.status !== 'cancelled') {
+      for (const b of group) {
+        const want = b.unit || b.wholeUnit; // keep a unit the manager already moved it to
+        const c = C.conflicts(want, m.from, m.to, b.id).filter(o => !group.includes(o))[0];
+        if (c) { clash = { unit: want, with: c.guest && c.guest.name }; break; }
+      }
+      for (const b of group) {
+        if (clash) { b.unit = null; b.overbooked = { at: nowIso, wanted: b.wholeUnit, whole: true, taken: clash.unit, with: clash.with }; overbooked = true; }
+        else { b.unit = b.unit || b.wholeUnit; delete b.overbooked; }
+      }
+    }
+    for (const b of group) { linkGuest(st, b, newId); C.freeze(b); }
+    numberBookings(st);
+    const action = before == null ? 'created' : m.status === 'cancelled' ? 'cancelled' : before === snap() ? 'unchanged' : 'updated';
+    const words = { created: 'נכנסה מבוקינג על כל המתחם', updated: 'עודכנה מבוקינג (כל המתחם)', cancelled: 'בוטלה בבוקינג (כל המתחם)', unchanged: 'התקבל עדכון מבוקינג (כל המתחם)' };
+    for (const b of group) b.log = (b.log || []).concat({ at: nowText, text: words[action] + (clash ? ` · יחידה ${clash.unit} תפוסה, ולכן כל ההזמנה בחניה` : '') });
+    return { action, booking: group[0], bookings: group, overbooked, whole: true, clash };
+  }
+
+  function channelImportOne(st, m, found, { newId, nowIso, nowText, depositPct = 0 }) {
+    const C = make(() => st);
+    let b = found;
     const before = b ? JSON.stringify({ unit: b.unit, from: b.from, to: b.to, status: b.status }) : null;
     if (!b) {
       if (m.status === 'cancelled') return { action: 'ignored', reason: 'ביטול של הזמנה שלא קיימת אצלנו' };

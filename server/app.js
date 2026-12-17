@@ -85,7 +85,17 @@ function nightsOf(b) { return holds(b) ? D.range(b.from, D.diff(b.from, b.to)).m
 async function pushChannel(st, keys, svc) {
   const today = D.todayIL(), last = D.add(today, 500);
   const C = Core.make(() => st);
-  const changes = [...new Set(keys)].map(k => k.split('|')).filter(([u, d]) => +u > 0 && d >= today && d <= last)
+  /* "כל המתחם" (unit 0) is closed whenever any unit is taken: a change on any unit's day is also
+     sent for the whole compound, and closing the whole compound by hand closes every unit that day.
+     Unit 0 is sent only once it has a Beds24 room. */
+  const hasWhole = !!Core.beds24.roomId(0, st.settings);
+  const all = new Set();
+  for (const k of keys) {
+    const [u, d] = k.split('|');
+    if (+u === 0) { for (const x of Core.UNITS) all.add(`${x.id}|${d}`); if (hasWhole) all.add(`0|${d}`); }
+    else { all.add(`${+u}|${d}`); if (hasWhole) all.add(`0|${d}`); }
+  }
+  const changes = [...all].map(k => k.split('|')).filter(([u, d]) => (+u > 0 || hasWhole) && d >= today && d <= last)
     .sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1])).map(([u, d]) => C.channelDay(+u, d));
   for (let i = 0; i < changes.length; i += 300) await svc.beds24.pushCalendar(changes.slice(i, i + 300));
   return changes.length;
@@ -117,7 +127,14 @@ async function sendToChannel(db, st, svc, keys = [], bookingIds = [], { force = 
   }
   try {
     const sent = await pushChannel(st, allKeys, svc);
-    for (const id of ids) { const b = st.bookings.find(x => x.id === id); if (b && b.source === 'booking' && b.kind === 'stay') await svc.beds24.updateBooking(b); }
+    // A whole-compound order is one booking at Beds24: sent once, not once per unit.
+    const done = new Set();
+    for (const id of ids) {
+      const b = st.bookings.find(x => x.id === id);
+      if (!b || b.source !== 'booking' || b.kind !== 'stay') continue;
+      if (b.whole && b.beds24Id) { if (done.has(b.beds24Id)) continue; done.add(b.beds24Id); }
+      await svc.beds24.updateBooking(b);
+    }
     if (waiting || box.error) await writeOutbox(db, Object.assign(box, { keys: [], bookings: [], error: '', failedAt: '', tries: 0, lastOk: nowIso() }));
     return { sent, pending: 0, error: '' };
   } catch (e) {
@@ -257,7 +274,8 @@ async function sync(db, env, ch, origin) {
     for (const x of issues) if (x[0] === 'warn') warnings.push(x[2]);
     stm.push(W.booking(db, b));
     keys.push(...nightsOf(old), ...nightsOf(b));
-    const moved = !old || old.unit !== b.unit || old.from !== b.from || old.to !== b.to || old.status !== b.status;
+    // A unit inside a whole-compound order changes nothing at Beds24 (the order sits on the "כל המתחם" room).
+    const moved = !old || (!b.whole && old.unit !== b.unit) || old.from !== b.from || old.to !== b.to || old.status !== b.status;
     if (b.source === 'booking' && b.kind === 'stay' && old && moved) toBeds24.push(b);
   }
   for (const [id, g] of Object.entries(ch.guests || {})) stm.push(g === null ? W.deleteGuest(db, id) : W.guest(db, Object.assign({}, g, { id })));
@@ -350,7 +368,7 @@ async function channelPing(db, env, origin, payload) {
   // Beds24 no longer has it (deleted): cancel our copy, if we have one.
   const ours = st.bookings.find(b => b.beds24Id === String(id));
   if (!ours || ours.status === 'cancelled') return { ok: true, action: 'ignored', reason: 'לא נמצאה' };
-  return channelIn(db, env, origin, { id, status: 'cancelled', roomId: Core.beds24.roomId(ours.unit, st.settings), arrival: ours.from, departure: ours.to, firstName: ours.guest && ours.guest.name }, 'webhook', st);
+  return channelIn(db, env, origin, { id, status: 'cancelled', roomId: Core.beds24.roomId(ours.whole ? 0 : ours.unit, st.settings), arrival: ours.from, departure: ours.to, firstName: ours.guest && ours.guest.name }, 'webhook', st);
 }
 
 async function channelIn(db, env, origin, payload, source, loaded) {
@@ -360,19 +378,21 @@ async function channelIn(db, env, origin, payload, source, loaded) {
   if (!D.isDate(m.from) || !D.isDate(m.to) || !(m.to > m.from)) throw new HttpError(400, 'תאריכים לא תקינים בהזמנה מהערוץ');
   const r = Core.channelImport(st, m, { newId, nowIso: nowIso(), nowText: nowText(), depositPct: 0 });
   if (source === 'pull' && r.action === 'unchanged') return { ok: true, action: 'unchanged', bookingId: r.booking && r.booking.id, overbooked: false };
-  const stm = [db.prepare('INSERT INTO channel_events (received_at, source, payload, result) VALUES (?, ?, ?, ?)').bind(nowIso(), source, JSON.stringify(payload), JSON.stringify({ action: r.action, bookingId: r.booking && r.booking.id, overbooked: !!r.overbooked }))];
-  if (r.booking) {
-    stm.push(W.booking(db, r.booking));
-    const g = st.guests.find(x => x.id === r.booking.guestId);
-    if (g) stm.push(W.guest(db, g));
-  }
+  const stm = [db.prepare('INSERT INTO channel_events (received_at, source, payload, result) VALUES (?, ?, ?, ?)').bind(nowIso(), source, JSON.stringify(payload), JSON.stringify({ action: r.action, bookingId: r.booking && r.booking.id, overbooked: !!r.overbooked, whole: !!r.whole }))];
+  // A whole-compound order is seven bookings; every other channel booking is one.
+  const touched = r.bookings && r.bookings.length ? r.bookings : r.booking ? [r.booking] : [];
+  for (const b of touched) stm.push(W.booking(db, b));
+  for (const gid of new Set(touched.map(b => b.guestId))) { const g = st.guests.find(x => x.id === gid); if (g) stm.push(W.guest(db, g)); }
   await db.batch(stm);
   const svc = services(env, db, origin, st);
   if (r.booking) {
-    const old = before.find(x => x.id === r.booking.id);
-    if (r.action !== 'unchanged') await sendToChannel(db, st, svc, [...nightsOf(old), ...nightsOf(r.booking)], []);
+    if (r.action !== 'unchanged') await sendToChannel(db, st, svc, touched.flatMap(b => [...nightsOf(before.find(x => x.id === b.id)), ...nightsOf(b)]), []);
     if (r.overbooked && st.settings.managerPhone) {
-      await svc.whatsapp.send(st.settings.managerPhone, `שים לב: הזמנה מבוקינג (${r.booking.guest.name}, ${D.dm(r.booking.from)}–${D.dm(r.booking.to)}) נכנסה כשיחידה ${r.booking.overbooked.wanted} תפוסה. היא בחניה ביומן${r.booking.overbooked.suggest ? `, יחידה ${r.booking.overbooked.suggest} פנויה` : ''}.`, 'overbooking_alert');
+      const b = r.booking, o = b.overbooked || {};
+      const text = r.whole
+        ? `שים לב: הזמנה מבוקינג על כל המתחם (${b.guest.name}, ${D.dm(b.from)}–${D.dm(b.to)}) נכנסה כשיחידה ${o.taken} תפוסה. כל ההזמנה בחניה ביומן.`
+        : `שים לב: הזמנה מבוקינג (${b.guest.name}, ${D.dm(b.from)}–${D.dm(b.to)}) נכנסה כשיחידה ${o.wanted} תפוסה. היא בחניה ביומן${o.suggest ? `, יחידה ${o.suggest} פנויה` : ''}.`;
+      await svc.whatsapp.send(st.settings.managerPhone, text, 'overbooking_alert');
     }
   }
   return { ok: true, action: r.action, bookingId: r.booking && r.booking.id, overbooked: !!r.overbooked, reason: r.reason };
@@ -621,6 +641,7 @@ export async function handle(request, env, ctx) {
       if (mode === 'mock') return json({ connected: false, mode, message: 'מצב מדומה: לא נשלח כלום ל-Beds24.' });
       const st = await loadState(db, { logLimit: 0 });
       const rooms = Object.fromEntries(Core.UNITS.map(u => [u.id, Core.beds24.roomId(u.id, st.settings)]));
+      if (Core.beds24.roomId(0, st.settings)) rooms[0] = Core.beds24.roomId(0, st.settings);
       return json(await services(env, db, origin, st).beds24.status(rooms));
     }
     // Read-only: Beds24's own calendar for one unit next to what the calendar would send.
