@@ -20,10 +20,11 @@ const Board = (() => {
   }
   // On a phone the week view shows 4 days with wider columns, so names fit.
   const shown = () => V.days === 7 && isPhone() ? 4 : V.days;
-  // On a phone the 4-day view is a strip of a whole month (31 days) that is swiped sideways,
-  // 4 days on the screen at a time. The unit names stay fixed at the side.
+  // The short view is a strip of a whole month (31 days) that is scrolled sideways: 4 days on the
+  // screen of a phone, 7 on a computer. The unit names stay fixed at the side.
   const STRIP = 31;
-  const isStrip = () => V.view !== 'month' && V.days === 7 && isPhone();
+  const isStrip = () => V.view !== 'month' && V.days === 7;
+  const perScreen = () => isPhone() ? 4 : 7;
   const count = () => isStrip() ? STRIP : shown();
   let stripPos = null; // where the strip was swiped to, kept across redraws of the same month
   const SRC1 = b => Store.SOURCES[ShavitCore.sourceOf(b)];
@@ -76,9 +77,9 @@ const Board = (() => {
       <div class="toolbar">
         <button class="pri" data-nav="0">היום</button>
         <div class="nav">
-          <button data-nav="-1">${V.days > 7 || strip ? 'חודש קודם' : shown() < 7 ? `${shown()} ימים אחורה` : 'שבוע קודם'}</button>
+          ${strip && !isPhone() ? '<button data-step="-1">שבוע קודם</button>' : ''}<button data-nav="-1">${V.days > 7 || strip ? 'חודש קודם' : shown() < 7 ? `${shown()} ימים אחורה` : 'שבוע קודם'}</button>
           <label class="range"><span id="b-rng">${U.DAYS[U.dow(days[0])]} ${U.dm(days[0])} עד ${U.DAYS[U.dow(days.at(-1))]} ${U.dmy(days.at(-1))}</span><input type="date" id="b-start" value="${V.start}" aria-label="מתאריך"></label>
-          <button data-nav="1">${V.days > 7 || strip ? 'חודש הבא' : shown() < 7 ? `${shown()} ימים קדימה` : 'שבוע הבא'}</button>
+          <button data-nav="1">${V.days > 7 || strip ? 'חודש הבא' : shown() < 7 ? `${shown()} ימים קדימה` : 'שבוע הבא'}</button>${strip && !isPhone() ? '<button data-step="1">שבוע הבא</button>' : ''}
         </div>
         <div class="seg" role="group" aria-label="טווח">
           <button data-days="7" class="${V.days === 7 ? 'on' : ''}">${shown() < 7 ? shown() : 7} ימים</button>
@@ -126,11 +127,26 @@ const Board = (() => {
       const cell = w.querySelector('.bh'), cw = cell ? cell.getBoundingClientRect().width : 0;
       if (!cw || !rng) return;
       const i = Math.max(0, Math.min(days.length - 1, Math.round(Math.abs(w.scrollLeft) / cw)));
-      const j = Math.min(days.length - 1, i + 3);
+      const j = Math.min(days.length - 1, i + perScreen() - 1);
       rng.textContent = `${U.DAYS[U.dow(days[i])]} ${U.dm(days[i])} עד ${U.DAYS[U.dow(days[j])]} ${U.dmy(days[j])}`;
     };
     w.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(show); }, { passive: true });
     show();
+  }
+  // "שבוע הבא/קודם" on a computer: slide the strip one screen (7 days); past the end, the next/previous month.
+  function stepStrip(dir) {
+    const w = root.querySelector('#bwrap'), cell = w && w.querySelector('.bh');
+    if (!cell) return;
+    const cw = cell.getBoundingClientRect().width, max = w.scrollWidth - w.clientWidth;
+    const at = Math.abs(w.scrollLeft);
+    if (dir > 0 && at >= max - 2) { stripPos = null; V.start = U.add(V.start, STRIP); render(); return; }
+    if (dir < 0 && at <= 2) {
+      V.start = U.add(V.start, -STRIP); stripPos = null; render();
+      const w2 = root.querySelector('#bwrap'); w2.scrollLeft = -(w2.scrollWidth - w2.clientWidth) * (getComputedStyle(w2).direction === 'rtl' ? 1 : -1);
+      return;
+    }
+    const target = Math.max(0, Math.min(max, Math.round(at / cw) * cw + dir * 7 * cw));
+    w.scrollTo({ left: getComputedStyle(w).direction === 'rtl' ? -target : target, behavior: 'smooth' });
   }
   const mealText = b => {
     const parts = b.addons.map(x => x.name);
@@ -290,6 +306,7 @@ const Board = (() => {
         if (b.dataset.view) { V.view = b.dataset.view; if (V.view === 'board') V.start = V.sel || V.start; else { V.month = V.start.slice(0, 7); V.sel = V.start; } render(); return; }
         if (b.dataset.mnav) { V.month = b.dataset.mnav === '0' ? U.today().slice(0, 7) : addMonth(V.month, +b.dataset.mnav); V.sel = b.dataset.mnav === '0' ? U.today() : V.month + '-01'; renderMonth(); return; }
         if (b.dataset.newat) { const [u, d] = b.dataset.newat.split('|'); App.newBooking({ unit: +u, from: d, to: U.add(d, 1) }); return; }
+        if (b.dataset.step) { stepStrip(+b.dataset.step); return; }
         if (b.dataset.nav) { stripPos = null; V.start = b.dataset.nav === '0' ? U.today() : U.add(V.start, +b.dataset.nav * count()); render(); }
         else if (b.dataset.days) { V.days = +b.dataset.days; render(); }
         else if (b.dataset.new) App.go('booking-new');
