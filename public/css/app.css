@@ -641,3 +641,5 @@ details.payx>summary{cursor:pointer;font-weight:600;color:var(--mute)}
 .practice{position:sticky;top:0;z-index:5;background:#fff1d6;border:2px solid #e8a33a;border-radius:10px;padding:10px 14px;margin:10px 0;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}
 .practice button{flex:none}
 .pdoc-h{display:flex;justify-content:space-between;gap:12px;border-bottom:2px solid var(--line);padding-bottom:8px;margin-bottom:10px}
+.scn button{font-size:14px;padding:6px 10px}.quick{align-items:center}.chk{display:flex;gap:8px;align-items:center;margin:8px 0}.paykpi small+small{display:block}
+.chk input{width:20px;height:20px;flex:none;margin:0}
