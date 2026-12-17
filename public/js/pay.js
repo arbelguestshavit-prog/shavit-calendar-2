@@ -37,8 +37,20 @@ const Pay = (() => {
     U.toast(`שימו לב: ${U.money(amt)} זה יותר מהיתרה בהזמנה (${U.money(bal)}). אם זה בכוונה, לחצו שוב על הכפתור`, 'err');
     return false;
   }
+  // After a payment: how much is left, said plainly.
+  function leftText(b) {
+    const t = Store.totals(b);
+    if (t.balance <= 0) return 'ההזמנה שולמה במלואה';
+    return `נשאר לשלם ${U.money(t.balance)}${t.depositDue > 0 ? ` (מתוכם ${U.money(t.depositDue)} עוד חסרים למקדמה)` : ''}`;
+  }
   function persist(text) {
-    if (PR) { if (text) B.log.push({ at: U.now(), text: text.replace(/\((מדומה|דמו)\)/g, '(תרגול)') }); render(); return; }
+    if (PR) {
+      const paid = /חיוב|תשלום|שילם|נרשם/.test(text || '');
+      if (text) B.log.push({ at: U.now(), text: text.replace(/\((מדומה|דמו)\)/g, '(תרגול)') });
+      render();
+      if (paid) setTimeout(() => U.toast(`${text.replace(/\s*\((מדומה|דמו|תרגול)\)/g, '')}. ${leftText(B)}`, 'ok'), 50);
+      return;
+    }
     if (text) B.log.push({ at: U.now(), text });
     Store.keep(B); Store.save();
     render();
@@ -114,7 +126,7 @@ const Pay = (() => {
       ${PR ? `<div class="practice"><b>מצב תרגול.</b> כל מה שתעשו כאן הוא רק לניסיון: שום דבר לא נשמר בהזמנה, לא נשלח לחברת האשראי, ל-iCount או לאורח. היציאה מהמסך מוחקת את התרגול.
         <button data-x="practice-off">יציאה מהתרגול</button></div>` : ''}
       <div class="ph"><a href="#booking-${b.id}" class="back">→ לדף ההזמנה</a><h1>כרטיסי אשראי ותשלומים</h1>
-        <p><b>${U.esc(b.guest.name)}</b> · ${b.unit ? 'יחידה ' + b.unit + ' · ' : ''}${U.dayLabel(b.from)} עד ${U.dayLabel(b.to)} · מסוף ${Store.state.settings.payProvider === 'icount' ? 'iCount' : 'Z-Credit'} · <span class="muted">${PR ? 'תרגול: שום דבר לא נשמר ולא נשלח' : Mock.off ? '' : 'הכל מדומה, שום חיוב לא יוצא'}</span>
+        <p><b>${U.esc(b.guest.name)}</b> · ${b.unit ? 'יחידה ' + b.unit + ' · ' : ''}${U.dayLabel(b.from)} עד ${U.dayLabel(b.to)} · ${PR ? '' : `מסוף ${Store.state.settings.payProvider === 'icount' ? 'iCount' : 'Z-Credit'} · `}<span class="muted">${PR ? 'תרגול: שום דבר לא נשמר ולא נשלח' : Mock.off ? '' : 'הכל מדומה, שום חיוב לא יוצא'}</span>
         ${!PR && Mock.off ? '<button class="ghost" data-x="practice-on">מצב תרגול: לנסות תשלומים בלי לשמור ובלי לשלוח</button>' : ''}</p></div>
       <div class="kpis paykpi">
         <div><small>סה״כ להזמנה</small><b>${U.money(t.total)}</b></div>
@@ -231,11 +243,11 @@ const Pay = (() => {
   /* Demo only (sample data, nothing connected): card fields like the ones the secure payment page
      will have, so the whole flow can be tried. Nothing typed here leaves this browser and only the
      last 4 digits are kept. Test cards: 4580 4580 4580 4580 passes, 4000 0000 0000 0002 is declined. */
-  const luhn = n => { let s = 0; n.split('').reverse().forEach((c, i) => { let d = +c; if (i % 2) { d *= 2; if (d > 9) d -= 9; } s += d; }); return s % 10 === 0; };
   function demoCard({ title, amount, payments = 1, hold = false, holder = '' }) {
     return new Promise(resolve => {
       let done = false;
-      const dl = App.dialog(title, `<p class="msg warn"><b>דמו.</b> אל תקלידו כרטיס אמיתי. שום פרט לא יוצא מהדפדפן.<br>כרטיס שעובר: <bdi dir="ltr">4580 4580 4580 4580</bdi><br>כרטיס שנדחה: <bdi dir="ltr">4000 0000 0000 0002</bdi><br>תוקף: כל תאריך עתידי, CVV: כל 3 ספרות.</p>
+      const dl = App.dialog(title, `<p class="msg warn"><b>${PR ? 'תרגול' : 'דמו'}.</b> אל תקלידו כרטיס אמיתי. שום פרט לא יוצא מהדפדפן ושום דבר לא נשלח לחברת האשראי. כל מספר של 13 עד 19 ספרות עובר.</p>
+        <div class="btns"><button type="button" class="pri" data-fill="ok">מילוי כרטיס לניסיון שעובר</button><button type="button" class="ghost" data-fill="no">מילוי כרטיס שנדחה</button></div>
         ${amount ? `<p class="amt">${U.money(amount)}${payments > 1 ? ` · ${payments} תשלומים` : ''}</p>` : `<p class="muted">${hold ? 'הכרטיס נשמר לביטחון, בלי חיוב.' : 'בדיקת הכרטיס ושמירה, בלי חיוב.'}</p>`}
         <div class="fgrid cardform">
           <label class="full">מספר כרטיס<input id="dc-num" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="0000 0000 0000 0000"></label>
@@ -246,17 +258,25 @@ const Pay = (() => {
         </div><div id="dc-out"></div>`, [{ label: amount ? `תשלום ${U.money(amount)}` : 'שמירת הכרטיס', cls: 'pri', fn: async () => {
           const q = s => dl.querySelector(s).value.trim(), num = q('#dc-num').replace(/\D/g, ''), exp = q('#dc-exp').replace(/\D/g, ''), out = dl.querySelector('#dc-out');
           const err = t => { out.innerHTML = `<p class="msg err">${t}</p>`; return false; };
-          if (num.length < 13 || num.length > 19 || !luhn(num)) return err('מספר כרטיס לא תקין');
+          if (num.length < 13 || num.length > 19) return err('מספר הכרטיס צריך להיות 13 עד 19 ספרות. אפשר ללחוץ ״מילוי כרטיס לניסיון שעובר״.');
           const mm = +exp.slice(0, 2), yy = +exp.slice(2, 4);
           if (exp.length !== 4 || mm < 1 || mm > 12 || 2000 + yy < new Date().getFullYear() || (2000 + yy === new Date().getFullYear() && mm < new Date().getMonth() + 1)) return err('תוקף לא תקין או שפג');
-          if (!/^\d{3,4}$/.test(q('#dc-cvv'))) return err('CVV לא תקין');
+          if (!/^\d{3,4}$/.test(q('#dc-cvv'))) return err('CVV צריך להיות 3 ספרות');
           await new Promise(r => setTimeout(r, 700));
-          if (num === '4000000000000002') return err('הכרטיס נדחה (דמו). לא חויב כלום. אפשר לנסות כרטיס אחר.');
+          if (num === '4000000000000002') return err(`הכרטיס נדחה (${PR ? 'תרגול' : 'דמו'}). לא חויב כלום. אפשר לנסות כרטיס אחר.`);
           done = true;
           resolve({ last4: num.slice(-4), exp: exp, holder: q('#dc-name'), idNo: q('#dc-id'), brand: num[0] === '4' ? 'Visa' : num[0] === '5' ? 'Mastercard' : 'כרטיס' });
           return true;
         } }]);
       dl.addEventListener('close', () => { if (!done) resolve(null); });
+      dl.addEventListener('click', e => {
+        const f = e.target.closest('[data-fill]'); if (!f) return;
+        const y = String(new Date().getFullYear() + 2).slice(2);
+        dl.querySelector('#dc-num').value = f.dataset.fill === 'ok' ? '4580 4580 4580 4580' : '4000 0000 0000 0002';
+        dl.querySelector('#dc-exp').value = '12/' + y; dl.querySelector('#dc-cvv').value = '123';
+        if (!dl.querySelector('#dc-id').value) dl.querySelector('#dc-id').value = '123456782';
+        dl.querySelector('#dc-out').innerHTML = '';
+      });
       setTimeout(() => { const f = dl.querySelector('#dc-num'); if (f) f.focus(); }, 50);
     });
   }
