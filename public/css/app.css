@@ -485,6 +485,8 @@ td.btns{display:flex;flex-wrap:wrap;gap:4px}
 .guhead b{font-size:16px}
 .guhead button{margin-inline-start:auto}
 .gunote{margin:6px 0 2px;font-size:14px}
+.gunit .fgrid{grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px}
+#cust-res .cres{margin-bottom:8px}
 .grphead{margin-bottom:4px}
 .more{margin:10px 4px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .recent{margin-top:16px}

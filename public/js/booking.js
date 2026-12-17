@@ -70,6 +70,16 @@ const Booking = (() => {
   }
   const payLink = kind => Store.payUrl(F, kind);
 
+  // The lodging price field always shows a number: the typed price, or else the price-list price.
+  // Typing a number fixes the price; emptying the field goes back to the price-list price.
+  const lodgingValue = x => x.priceOverride != null && x.priceOverride !== '' ? x.priceOverride : (x.kind === 'stay' && x.unit ? Store.totals(x).lodgingCalc : '');
+  function syncPrices() {
+    if (!root) return;
+    const set = (el, x) => { if (el && el !== document.activeElement && (x.priceOverride == null || x.priceOverride === '')) el.value = lodgingValue(x); };
+    set(root.querySelector('[data-k="priceOverride"]'), F);
+    G.forEach((d, i) => set(root.querySelector(`[data-gk="${i}.priceOverride"]`), d));
+  }
+
   /* ---- render ---- */
   function opt(map, cur) { return Object.entries(map).map(([k, v]) => `<option value="${k}" ${String(cur) === k ? 'selected' : ''}>${U.esc(typeof v === 'string' ? v : v.label)}</option>`).join(''); }
   const inp = (path, label, type = 'text', extra = '') => `<label>${label}<input type="${type}" data-k="${path}" value="${U.esc(g(F, path) ?? '')}" ${type === 'number' ? 'inputmode="numeric"' : ''} ${extra}></label>`;
@@ -86,6 +96,7 @@ const Booking = (() => {
         ${Mock.off ? '<button class="btn wa" disabled title="הלינק יופעל כשהסליקה תחובר באמת">לינק לתשלום באשראי</button>' : wa('לינק לתשלום באשראי', t.pay, 'הודעה עם הלינק לתשלום והסכום')}
         ${Mock.off ? '<button class="btn wa" disabled title="הלינק יופעל כשהסליקה תחובר באמת">אשראי לביטחון</button>' : wa('אשראי לביטחון', t.guarantee, 'הודעה עם הלינק לאשראי לביטחון, בלי חיוב')}
         ${wa('אישור הזמנה', Store.confirmText(b), 'הודעת אישור ההזמנה')}
+        ${reminders().filter(r => r.k === 'arrival' || r.k === 'review').map(r => wa(r.title, r.text, 'הודעה מוכנה, נשלחת רק כשלוחצים שלח בוואטסאפ')).join('')}
       </div>`;
   }
 
@@ -111,7 +122,6 @@ const Booking = (() => {
       ${waBar(b)}`}
       <div class="bk">
         <div class="bkmain">
-          <section class="card tasks-card"><h2>🔔 תזכורות שלי${Tasks.openOf(b).length ? ` <span class="cnt">${Tasks.openOf(b).length}</span>` : ''}</h2><div id="task-box"></div></section>
           <section class="card"><h2>1. סטטוס ותאריכים</h2>
             <div class="fgrid">
               <label>סוג<select data-k="kind" data-re="1">${opt(KIND, b.kind)}</select></label>
@@ -128,13 +138,13 @@ const Booking = (() => {
           </section>
 
           <section class="card"><h2>${isBlock ? 'סיבת החסימה' : '2. לקוח'}</h2>
-            ${isBlock ? '' : `<div class="csearch"><label>חיפוש לקוח קיים<input type="search" id="cust-q" placeholder="שם או טלפון" autocomplete="off"></label><div id="cust-res"></div></div>`}
             <div class="fgrid">
-              ${inp('guest.name', isBlock ? 'סיבה' : 'שם', 'text', 'autocomplete="off"')}
+              ${inp('guest.name', isBlock ? 'סיבה' : 'שם', 'text', `autocomplete="off"${isBlock || b.guestId ? '' : ' placeholder="שם או טלפון, מחפש גם לקוח קיים"'}`)}
               ${isBlock ? '' : `${inp('guest.phone', 'טלפון (וואטסאפ)', 'tel', 'dir="ltr"')}${inp('guest.email', 'אימייל', 'email', 'dir="ltr"')}${inp('guest.idNo', 'ת״ז או דרכון (לחשבונית)', 'text')}
               <label>שפת הלקוח<select data-k="lang" data-re="1">${opt(LANGS, b.lang || 'he')}</select></label>
               <label class="cl"><input type="checkbox" data-k="vatExempt" data-re="1" ${b.vatExempt ? 'checked' : ''}> תייר, פטור ממע״מ</label>`}
             </div>
+            ${isBlock ? '' : '<div id="cust-res"></div>'}
             <div id="guest-hint"></div>
             ${isBlock ? `<label class="full">הערות<textarea data-k="notes" rows="2">${U.esc(b.notes)}</textarea></label>` : ''}
           </section>
@@ -142,11 +152,10 @@ const Booking = (() => {
           ${isBlock ? '' : `
           <section class="card"><h2>3. ${b.kind === 'meal' ? 'אורחים' : 'יחידה ואורחים'}</h2>
             <div class="fgrid">
-              ${inp('adults', 'מבוגרים', 'number', 'min="0" data-re="1"')}${inp('children', 'ילדים עד 12', 'number', 'min="0" data-re="1"')}${inp('infants', 'תינוקות עד 2', 'number', 'min="0"')}
-              ${isStay ? `<label>מחיר לינה ידני<input type="number" data-k="priceOverride" inputmode="numeric" value="${b.priceOverride ?? ''}" placeholder="לפי המחירון"></label>
+              ${inp('adults', 'מבוגרים', 'number', 'min="0" data-re="1"')}${inp('children', 'ילדים עד 12', 'number', 'min="0" data-re="1"')}
+              ${isStay ? `<label>מחיר לינה (₪)<input type="number" min="0" data-k="priceOverride" inputmode="numeric" value="${lodgingValue(b)}"></label>
               ${inp('voucher', 'מספר שובר (אם יש)', 'text')}` : ''}
             </div>
-            <p class="muted">תינוקות לא נספרים במחיר ובתפוסה המקסימלית, אבל נספרים במספר האנשים במתחם.</p>
             ${isStay ? '<div id="grp-box"></div>' : ''}
           </section>
 
@@ -193,10 +202,9 @@ const Booking = (() => {
             <div id="files-box"></div>
           </section>
 
-          <section class="card"><h2>תזכורות בוואטסאפ</h2>
-            <p class="muted">נשלחות דרך shavit-bot (360dialog) למספר ${U.esc(b.guest.phone || 'של האורח')}. כרגע מדומה: שום הודעה לא יוצאת.</p>
-            <div id="rem-box"></div>
-          </section>`}
+`}
+
+          <section class="card tasks-card"><h2>🔔 תזכורות שלי${Tasks.openOf(b).length ? ` <span class="cnt">${Tasks.openOf(b).length}</span>` : ''}</h2><div id="task-box"></div></section>
 
           ${b.log && b.log.length ? `<section class="card"><h2>יומן פעולות</h2><ul class="log">${b.log.slice().reverse().map(l => `<li><small>${U.esc(l.at)}</small> ${U.esc(l.text)}</li>`).join('')}</ul></section>` : ''}
         </div>
@@ -205,13 +213,13 @@ const Booking = (() => {
       </div>
       <div class="mbar" id="mbar"></div>`;
     taskBox();
-    if (!isBlock) { addonBox(); cardBox(); payBox(); sigBox(); remBox(); filesBox(); if (isStay) grpBox(); }
+    if (!isBlock) { addonBox(); cardBox(); payBox(); sigBox(); filesBox(); if (isStay) grpBox(); }
     summary();
   }
 
   function warnings() {
     const out = issues(F).map(([level, , msg]) => [level, msg]);
-    if (F.kind === 'stay' && !F.unit && (F.priceOverride == null || F.priceOverride === '')) out.push(['warn', 'בלי יחידה אין מחיר לינה, ולכן הסכום ולינק התשלום יוצאים ₪0. בחרו יחידה, או הקלידו ״מחיר לינה ידני״.']);
+    if (F.kind === 'stay' && !F.unit && (F.priceOverride == null || F.priceOverride === '')) out.push(['warn', 'בלי יחידה אין מחיר לינה, ולכן הסכום ולינק התשלום יוצאים ₪0. בחרו יחידה, או הקלידו מחיר לינה.']);
     return out;
   }
 
@@ -271,7 +279,7 @@ const Booking = (() => {
 
   function summary() {
     const b = F, t = Store.totals(b), ns = Store.nights(b);
-    guestHint();
+    guestHint(); syncPrices();
     root.querySelector('#bk-warn').innerHTML = warnings().map(([k, m]) => `<p class="msg ${k}">${U.esc(m)}</p>`).join('');
     for (const o of root.querySelectorAll('output[data-sum]')) o.textContent = U.money(t.addons[o.dataset.sum] || 0);
     const isBlock = b.kind === 'block';
@@ -322,9 +330,8 @@ const Booking = (() => {
         <label>יחידה<select data-gk="${i}.unit">${unitOpts(d)}</select></label>
         <label>כניסה<input type="date" data-gk="${i}.from" value="${d.from}"></label>
         <label>יציאה<input type="date" data-gk="${i}.to" value="${d.to}"></label>
-        ${n('adults', 'מבוגרים')}${n('children', 'ילדים עד 12')}${n('infants', 'תינוקות עד 2')}
-        <label>מחיר לינה ידני<input type="number" inputmode="numeric" data-gk="${i}.priceOverride" value="${d.priceOverride ?? ''}" placeholder="לפי המחירון"></label>
-        <label>מספר שובר (אם יש)<input type="text" data-gk="${i}.voucher" value="${U.esc(d.voucher || '')}"></label>
+        ${n('adults', 'מבוגרים')}${n('children', 'ילדים עד 12')}
+        <label>מחיר לינה (₪)<input type="number" min="0" inputmode="numeric" data-gk="${i}.priceOverride" value="${lodgingValue(d)}"></label>
       </div>
       <p class="gunote" data-gn="${i}"></p><div data-gw="${i}"></div>
       ${d.isNew ? '' : `<a class="muted" href="#booking-${d.id}">פתיחת היחידה בדף נפרד (תוספות, תשלומים)</a>`}
@@ -346,7 +353,7 @@ const Booking = (() => {
     if (q.length < 2) { box.innerHTML = ''; return; }
     const k = q.replace(/\D/g, '');
     const list = Store.state.guests.filter(g => g.name.includes(q) || (k.length >= 3 && String(g.phone).replace(/\D/g, '').includes(k))).slice(0, 6);
-    box.innerHTML = list.length ? `<ul class="cres">${list.map(g => `<li><button data-cust="${g.id}">${U.esc(g.name)} <small dir="ltr">${U.esc(g.phone)}</small>${g.vip ? ' ★' : ''}${g.blacklist ? ' <b class="bad">רשימה שחורה</b>' : ''}</button></li>`).join('')}</ul>` : '<p class="muted">לא נמצא לקוח. ממלאים את הפרטים למטה ונוצר כרטיס חדש.</p>';
+    box.innerHTML = list.length ? `<p class="muted">לקוחות קיימים, לחיצה ממלאת את הפרטים:</p><ul class="cres">${list.map(g => `<li><button data-cust="${g.id}">${U.esc(g.name)} <small dir="ltr">${U.esc(g.phone)}</small>${g.vip ? ' ★' : ''}${g.blacklist ? ' <b class="bad">רשימה שחורה</b>' : ''}</button></li>`).join('')}</ul>` : '';
   }
 
   /* ---- card details (as B-On: holder, ID, last 4 digits, expiry; never the full number) ---- */
@@ -518,15 +525,6 @@ const Booking = (() => {
     if (h) h.innerHTML = `🔔 תזכורות שלי${n ? ` <span class="cnt">${n}</span>` : ''}`;
   }
 
-  function remBox() {
-    const b = F;
-    root.querySelector('#rem-box').innerHTML = `<ul class="rems">${reminders().map(r => `
-      <li><label class="sw-l"><input type="checkbox" data-k="reminders.${r.k}" ${b.reminders[r.k] ? 'checked' : ''}> <b>${r.title}</b> <small>${U.esc(r.when)}</small></label>
-        <button class="sm" data-r="${r.k}" ${b.isNew ? 'disabled title="קודם שומרים את ההזמנה"' : ''}>שליחה עכשיו</button>
-        ${!b.isNew && Store.waLink(b) ? `<a class="btn sm wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b, r.text))}">פתיחה בוואטסאפ שלי</a>` : ''}
-        <details><summary>נוסח ההודעה</summary><p class="wa">${U.esc(r.text)}</p></details></li>`).join('')}</ul>`;
-  }
-
   /* ---- actions ---- */
   // Payments, signature and sent messages are kept right away, even before "save".
   function log(text) {
@@ -610,14 +608,6 @@ const Booking = (() => {
     }
   }
 
-  async function remAction(k) {
-    const r = reminders().find(x => x.k === k);
-    if (!F.guest.phone) return U.toast('חסר טלפון של האורח', 'err');
-    await Mock.whatsapp.send(F.guest.phone, r.text, k);
-    log(`נשלחה הודעת ״${r.title}״ בוואטסאפ (מדומה)`);
-    render(); U.toast(`״${r.title}״ נשלחה (מדומה)`, 'ok');
-  }
-
   async function save(after) {
     const b = F;
     if (b.kind === 'meal') b.to = U.add(b.from, 1);
@@ -655,6 +645,15 @@ const Booking = (() => {
       return;
     }
     delete b._blOk;
+    // Status set to "cancelled" on an order of several units: ask whether to cancel all of them.
+    const liveG = G.filter(d => Store.active(d));
+    if (b.status === 'cancelled' && (!orig || orig.status !== 'cancelled') && liveG.length && !b._cxOk) {
+      App.dialog('ביטול ההזמנה', `<p>בהזמנה הזאת יש עוד ${liveG.length === 1 ? 'יחידה אחת' : liveG.length + ' יחידות'}: ${liveG.map(x => `${x.unit ? 'יחידה ' + x.unit : 'בחניה'} (${U.dm(x.from)}–${U.dm(x.to)})`).join(', ')}. מה לבטל?</p>`,
+        [{ label: `ביטול כל ${liveG.length + 1} היחידות`, cls: 'danger', fn: () => { liveG.forEach(d => { d.status = 'cancelled'; }); b._cxOk = true; save(after); return true; } },
+         { label: `רק ${b.unit ? 'יחידה ' + b.unit : 'היחידה הזאת'}`, cls: 'ghost', fn: () => { b._cxOk = true; save(after); return true; } }]);
+      return;
+    }
+    delete b._cxOk;
     const isNew = b.isNew; delete b.isNew;
     Store.linkGuest(b);
     if (b.kind !== 'stay') b.unit = b.kind === 'meal' ? null : b.unit;
@@ -671,7 +670,7 @@ const Booking = (() => {
       (d.log = d.log || []).push({ at: U.now(), text: dNew ? `נוספה להזמנה של ${b.guest.name} מדף ההזמנה` : 'עודכנה מדף ההזמנה המקושרת' });
       if (before && before.unit && (before.unit !== d.unit || before.from !== d.from || before.to !== d.to)) pushes.push(...U.range(before.from, U.diff(before.from, before.to)).map(x => ({ unit: +before.unit, date: x, numAvail: 1 })));
       Store.upsert(d);
-      if (d.unit) pushes.push(...U.range(d.from, U.diff(d.from, d.to)).map(x => ({ unit: +d.unit, date: x, numAvail: 0 })));
+      if (d.unit) pushes.push(...U.range(d.from, U.diff(d.from, d.to)).map(x => ({ unit: +d.unit, date: x, numAvail: Store.active(d) ? 0 : 1 })));
     }
     for (const d of GRM) {
       const cur = Store.get(d.id); if (!cur) continue;
@@ -686,11 +685,7 @@ const Booking = (() => {
     // Side effects, all mocked.
     if (b.kind === 'stay' && b.unit) {
       if (b.source === 'booking') Mock.beds24.updateBooking(b);
-      else Mock.beds24.pushCalendar(U.range(b.from, U.diff(b.from, b.to)).map(d => ({ unit: +b.unit, date: d, numAvail: 0 })));
-    }
-    if (!Mock.off && isNew && b.kind !== 'block' && b.reminders.confirm && b.guest.phone) {
-      await Mock.whatsapp.send(b.guest.phone, reminders().find(r => r.k === 'confirm').text, 'confirm');
-      U.toast('אישור הזמנה ״נשלח״ בוואטסאפ (מדומה)');
+      else Mock.beds24.pushCalendar(U.range(b.from, U.diff(b.from, b.to)).map(d => ({ unit: +b.unit, date: d, numAvail: b.status === 'cancelled' ? 1 : 0 })));
     }
   }
 
@@ -762,7 +757,6 @@ const Booking = (() => {
     root = el;
     Tasks.bind(root, () => F, taskChanged);
     root.addEventListener('input', e => {
-      if (e.target.id === 'cust-q') { custSearch(e.target.value); return; }
       if (e.target.dataset.gk) { gInput(e.target); return; }
       const k = e.target.dataset.k; if (!k) return;
       if (k === 'unit' && e.target.value === 'all') { wholeCompound(); return; }
@@ -772,6 +766,7 @@ const Booking = (() => {
       if (k === 'priceOverride' && v === '') v = null;
       if (k === 'discount' || k === 'infants') v = +v || 0;
       s(F, k, v);
+      if (k === 'guest.name' && F.kind !== 'block' && !F.guestId) custSearch(v);
       if (k === 'adults' || k === 'children') { // keep add-on head counts in step
         for (const x of F.addons) if (x.mode === 'person') x[k] = +v || 0;
         addonBox();
@@ -783,7 +778,7 @@ const Booking = (() => {
       if (k === 'from' && F.kind !== 'stay' && F.to <= F.from) F.to = U.add(F.from, 1);
       // Dates: the browser reports a change on every typed part, so only the parts that depend on the dates
       // are re-drawn (never the field being typed in).
-      if (e.target.type === 'date' && e.target.dataset.re) { if (F.kind !== 'block') { addonBox(); remBox(); } summary(); return; }
+      if (e.target.type === 'date' && e.target.dataset.re) { if (F.kind !== 'block') addonBox(); summary(); return; }
       if (e.target.dataset.re && e.type === 'input' && e.target.tagName !== 'INPUT') render();
       else if (e.target.dataset.re && e.target.type === 'checkbox') render();
       else summary();
@@ -858,7 +853,6 @@ const Booking = (() => {
       }
       else if (b.dataset.inv) invoice(+b.dataset.inv);
       else if (b.dataset.s) sigAction(b.dataset.s);
-      else if (b.dataset.r) remAction(b.dataset.r);
     });
   }
 
