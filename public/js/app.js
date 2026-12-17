@@ -119,10 +119,11 @@ const App = (() => {
           ${backupHtml(bk)}
           <div class="btns">${Store.remote ? '<a class="btn" href="/api/backup/download" download>הורדת גיבוי למחשב</a>' : '<button data-act="backup-local">הורדת גיבוי למחשב</button>'}</div></section>
       </div>
-      <h2 class="sub">יומן קריאות</h2>
+      <h2 class="sub">יומן קריאות${L.length ? ` <span class="cnt">${L.length}</span>` : ''}</h2>
+      <p class="muted">כל קריאה לשירות חיצוני (מדומה או אמיתית) נרשמת כאן. המספר ליד "חיבורים" בתפריט הוא כמה קריאות רשומות ביומן הזה, לא התראות שמחכות לטיפול.</p>
       <div class="toolbar"><button class="ghost" data-act="clear">ניקוי היומן</button>${!Store.remote || Store.demo ? '<button class="danger" data-act="reset">איפוס כל נתוני הדוגמה</button>' : ''}</div>
-      ${L.length ? `<ul class="apilog">${L.map(c => `<li><details><summary><span class="svc">${U.esc(c.service)}</span><b dir="ltr">${U.esc(c.method)} ${U.esc(c.url.replace(/^https:\/\//, ''))}</b><small>${U.esc(c.at)}</small></summary>
-        <div class="io"><div><h3>בקשה</h3><pre dir="ltr">${U.esc(JSON.stringify(c.request, null, 2))}</pre></div><div><h3>תשובה מדומה</h3><pre dir="ltr">${U.esc(JSON.stringify(c.response, null, 2))}</pre></div></div></details></li>`).join('')}</ul>`
+      ${L.length ? `<ul class="apilog">${L.slice(0, mocksView.all ? L.length : 15).map(c => `<li><details><summary><span class="svc">${U.esc(c.service)}</span><b dir="ltr">${U.esc(c.method)} ${U.esc(c.url.replace(/^https:\/\//, ''))}</b><small>${U.esc(c.at)}</small></summary>
+        <div class="io"><div><h3>בקשה</h3><pre dir="ltr">${U.esc(JSON.stringify(c.request, null, 2))}</pre></div><div><h3>תשובה מדומה</h3><pre dir="ltr">${U.esc(JSON.stringify(c.response, null, 2))}</pre></div></div></details></li>`).join('')}</ul>${!mocksView.all && L.length > 15 ? `<div class="btns"><button class="ghost" data-act="logall">הצגת כל ${L.length} הקריאות</button></div>` : ''}`
         : '<p class="empty">עוד אין קריאות. נסו לשמור שינוי מחיר, לגרור הזמנה מבוקינג או לשלוח לינק תשלום.</p>'}`;
   }
 
@@ -287,6 +288,7 @@ const App = (() => {
         link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 2000);
         return;
       }
+      if (a.dataset.act === 'logall') { mocksView.all = true; route(); return; }
       if (a.dataset.act === 'clear') dialog('ניקוי היומן', '<p>למחוק את כל רשימת הקריאות המדומות? זה לא משנה הזמנות, מחירים או מסמכים.</p>', [{ label: 'ניקוי היומן', cls: 'danger', fn: () => { Store.state.apiLog = []; Store.save(); route(); return true; } }]);
       if (a.dataset.act === 'reset') dialog('איפוס נתוני הדוגמה', '<p>כל ההזמנות, המחירים וההערות יחזרו לנתוני הדוגמה ההתחלתיים.</p>', [{ label: 'איפוס', cls: 'danger', fn: async () => { try { await Store.reset(); } catch (err) { U.toast(err.message, 'err'); return false; } location.hash = 'board'; location.reload(); return true; } }]);
     });

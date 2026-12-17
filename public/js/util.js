@@ -13,7 +13,7 @@ const U = (() => {
   const dm = s => { const d = parse(s); return `${d.getDate()}.${d.getMonth() + 1}`; };
   const dmy = s => { const d = parse(s); return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`; };
   const dayLabel = s => `${DAYS[dow(s)]} ${dm(s)}`;
-  const money = n => '₪' + Math.round(Number(n) || 0).toLocaleString('en-US');
+  const money = n => '₪' + (Math.round(Number(n) || 0) || 0).toLocaleString('en-US'); // `|| 0` turns -0 into 0, never "-₪0"
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const now = () => { const d = new Date(); return `${dmy(iso(d))} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   const uid = p => p + Math.random().toString(36).slice(2, 8);

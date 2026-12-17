@@ -37,7 +37,14 @@ const Booking = (() => {
       'Гости несут ответственность за ущерб номеру и оборудованию во время проживания.',
     ],
   };
-  const termsTemplate = (b, lang) => (TERMS[lang] || TERMS.he).map((x, i) => `${i + 1}. ${x.replace('{pct}', +b.depositPct || 0).replace('{in}', b.checkinTime || '15:00').replace('{out}', b.checkoutTime || '11:00')}`).join('\n');
+  // Lines 2 and 3 talk about the deposit; with no deposit (0%) they are replaced, so the text still makes sense.
+  const TERMS_NODEP = {
+    he: ['ההזמנה משוריינת עם אישור ההזמנה. התשלום משולם עד יום ההגעה.', 'ביטול עד 14 יום לפני ההגעה: ללא חיוב. ביטול מאוחר יותר: בתיאום עם המקום.'],
+    en: ['The booking is secured once it is confirmed. Payment is made by the day of arrival.', 'Cancellation up to 14 days before arrival: free. Later cancellation: by arrangement with the property.'],
+    ru: ['Бронирование действительно после подтверждения. Оплата производится до дня заезда.', 'Отмена за 14 дней до заезда и ранее: бесплатно. Более поздняя отмена: по договорённости с администрацией.'],
+  };
+  const termsLines = (b, lang) => { const L = (TERMS[lang] || TERMS.he).slice(); if (!(+b.depositPct > 0)) L.splice(1, 2, ...(TERMS_NODEP[lang] || TERMS_NODEP.he)); return L; };
+  const termsTemplate = (b, lang) => termsLines(b, lang).map((x, i) => `${i + 1}. ${x.replace('{pct}', +b.depositPct || 0).replace('{in}', b.checkinTime || '15:00').replace('{out}', b.checkoutTime || '11:00')}`).join('\n');
   const termsText = () => F.terms != null ? F.terms : termsTemplate(F, F.lang || 'he');
 
   const g = (o, path) => path.split('.').reduce((a, k) => a == null ? a : a[k], o);
@@ -61,7 +68,7 @@ const Booking = (() => {
     const b = F, t = Store.totals(b);
     const when = {
       confirm: 'מיד בשמירת ההזמנה',
-      deposit: t.depositDue > 0 ? '24 שעות אחרי ההזמנה, אם לא שולמה' : 'המקדמה שולמה, לא תישלח',
+      deposit: t.depositDue > 0 ? '24 שעות אחרי ההזמנה, אם לא שולמה' : !(t.deposit > 0) ? 'אין מקדמה בהזמנה הזאת, לא תישלח' : 'המקדמה שולמה, לא תישלח',
       arrival: `${U.dayLabel(U.add(b.from, -3))} ב-10:00`,
       checkin: `${U.dayLabel(b.from)} ב-09:00`,
       review: `${U.dayLabel(U.add(b.to, 1))} ב-12:00`,
@@ -69,6 +76,16 @@ const Booking = (() => {
     return ShavitCore.messages(b, t, payLink('deposit'), Store.hasAddon(b, 'breakfast')).map(m => Object.assign(m, { when: when[m.k] }));
   }
   const payLink = kind => Store.payUrl(F, kind);
+
+  // The lodging price field always shows a number: the typed price, or else the price-list price.
+  // Typing a number fixes the price; emptying the field goes back to the price-list price.
+  const lodgingValue = x => x.priceOverride != null && x.priceOverride !== '' ? x.priceOverride : (x.kind === 'stay' && x.unit ? Store.totals(x).lodgingCalc : '');
+  function syncPrices() {
+    if (!root) return;
+    const set = (el, x) => { if (el && el !== document.activeElement && (x.priceOverride == null || x.priceOverride === '')) el.value = lodgingValue(x); };
+    set(root.querySelector('[data-k="priceOverride"]'), F);
+    G.forEach((d, i) => set(root.querySelector(`[data-gk="${i}.priceOverride"]`), d));
+  }
 
   /* ---- render ---- */
   function opt(map, cur) { return Object.entries(map).map(([k, v]) => `<option value="${k}" ${String(cur) === k ? 'selected' : ''}>${U.esc(typeof v === 'string' ? v : v.label)}</option>`).join(''); }
@@ -86,6 +103,7 @@ const Booking = (() => {
         ${Mock.off ? '<button class="btn wa" disabled title="הלינק יופעל כשהסליקה תחובר באמת">לינק לתשלום באשראי</button>' : wa('לינק לתשלום באשראי', t.pay, 'הודעה עם הלינק לתשלום והסכום')}
         ${Mock.off ? '<button class="btn wa" disabled title="הלינק יופעל כשהסליקה תחובר באמת">אשראי לביטחון</button>' : wa('אשראי לביטחון', t.guarantee, 'הודעה עם הלינק לאשראי לביטחון, בלי חיוב')}
         ${wa('אישור הזמנה', Store.confirmText(b), 'הודעת אישור ההזמנה')}
+        ${reminders().filter(r => r.k === 'arrival' || r.k === 'review').map(r => wa(r.title, r.text, 'הודעה מוכנה, נשלחת רק כשלוחצים שלח בוואטסאפ')).join('')}
       </div>`;
   }
 
@@ -100,9 +118,7 @@ const Booking = (() => {
         <p>${b.extRef ? `מספר בבוקינג ${U.esc(b.extRef)} · ` : ''}${b.isNew ? `כל השדות ניתנים לעריכה.${Mock.off ? '' : ' נתונים לדוגמה.'}` : `<span class="stp st-${b.status}">${U.esc(STATUS[b.status] || b.status)}</span> · מספר הזמנה <b>${U.esc(b.num || b.id)}</b>`}</p></div>
       ${b.isNew || isBlock ? '' : `<div class="bktools" role="toolbar" aria-label="פעולות על ההזמנה">
         <button data-t="print">צפייה והדפסה</button>
-        <button data-t="send-whatsapp">שליחה לאישור וחתימה בוואטסאפ</button>
-        <button data-t="send-sms">ב-SMS</button>
-        <button data-t="send-email">במייל</button>
+        <span class="sendgrp" role="group" aria-label="שליחת ההזמנה לאישור וחתימה"><span>שליחה לאישור וחתימה:</span><button data-t="send-whatsapp">וואטסאפ</button><button data-t="send-sms">SMS</button><button data-t="send-email">מייל</button></span>
         <a class="btn" href="#pay-${U.esc(b.id)}">כרטיסי אשראי ותשלומים</a>
         <button data-t="files">קבצים${b.files && b.files.length ? ` (${b.files.length})` : ''}</button>
         ${b.guestId ? `<a class="btn ghost" href="#guest-${U.esc(b.guestId)}">כרטיס לקוח</a>` : ''}
@@ -111,13 +127,13 @@ const Booking = (() => {
       ${waBar(b)}`}
       <div class="bk">
         <div class="bkmain">
-          <section class="card tasks-card"><h2>🔔 תזכורות שלי${Tasks.openOf(b).length ? ` <span class="cnt">${Tasks.openOf(b).length}</span>` : ''}</h2><div id="task-box"></div></section>
           <section class="card"><h2>1. סטטוס ותאריכים</h2>
             <div class="fgrid">
               <label>סוג<select data-k="kind" data-re="1">${opt(KIND, b.kind)}</select></label>
               ${isBlock ? '' : `<label>סטטוס<select data-k="status" data-re="1">${opt(STATUS, b.status)}</select></label>
               <label>ערוץ מכירה<select data-k="source" data-re="1">${opt(SRC, b.source)}</select></label>`}
-              ${b.kind === 'meal' ? '' : `<label>יחידה<select data-k="unit" data-num="1" data-re="1">${unitOpts}</select></label>`}
+              ${b.kind === 'meal' ? '' : `<label class="w2">יחידה<select data-k="unit" data-num="1" data-re="1">${unitOpts}</select></label>`}
+              <span class="fbreak" aria-hidden="true"></span>
               <label>${b.kind === 'meal' ? 'תאריך' : 'כניסה'}<input type="date" data-k="from" data-re="1" value="${b.from}"></label>
               ${b.kind === 'meal' ? '' : `${isBlock ? '' : `<label>שעת כניסה<input type="time" data-k="checkinTime" value="${U.esc(b.checkinTime || '15:00')}"></label>`}
               <label>יציאה<input type="date" data-k="to" data-re="1" value="${b.to}"></label>
@@ -128,13 +144,13 @@ const Booking = (() => {
           </section>
 
           <section class="card"><h2>${isBlock ? 'סיבת החסימה' : '2. לקוח'}</h2>
-            ${isBlock ? '' : `<div class="csearch"><label>חיפוש לקוח קיים<input type="search" id="cust-q" placeholder="שם או טלפון" autocomplete="off"></label><div id="cust-res"></div></div>`}
             <div class="fgrid">
-              ${inp('guest.name', isBlock ? 'סיבה' : 'שם', 'text', 'autocomplete="off"')}
-              ${isBlock ? '' : `${inp('guest.phone', 'טלפון (וואטסאפ)', 'tel', 'dir="ltr"')}${inp('guest.email', 'אימייל', 'email', 'dir="ltr"')}${inp('guest.idNo', 'ת״ז או דרכון (לחשבונית)', 'text')}
+              ${inp('guest.name', isBlock ? 'סיבה' : 'שם', 'text', `autocomplete="off"${isBlock || b.guestId ? '' : ' placeholder="שם או טלפון, מחפש גם לקוח קיים"'}`)}
+              ${isBlock ? '' : `${inp('guest.phone', 'טלפון (וואטסאפ)', 'tel', 'dir="ltr"')}${inp('guest.email', 'אימייל', 'email', 'dir="ltr"').replace('<label>', '<label class="w2">')}${inp('guest.idNo', 'ת״ז או דרכון (לחשבונית)', 'text')}
               <label>שפת הלקוח<select data-k="lang" data-re="1">${opt(LANGS, b.lang || 'he')}</select></label>
               <label class="cl"><input type="checkbox" data-k="vatExempt" data-re="1" ${b.vatExempt ? 'checked' : ''}> תייר, פטור ממע״מ</label>`}
             </div>
+            ${isBlock ? '' : '<div id="cust-res"></div>'}
             <div id="guest-hint"></div>
             ${isBlock ? `<label class="full">הערות<textarea data-k="notes" rows="2">${U.esc(b.notes)}</textarea></label>` : ''}
           </section>
@@ -142,11 +158,10 @@ const Booking = (() => {
           ${isBlock ? '' : `
           <section class="card"><h2>3. ${b.kind === 'meal' ? 'אורחים' : 'יחידה ואורחים'}</h2>
             <div class="fgrid">
-              ${inp('adults', 'מבוגרים', 'number', 'min="0" data-re="1"')}${inp('children', 'ילדים עד 12', 'number', 'min="0" data-re="1"')}${inp('infants', 'תינוקות עד 2', 'number', 'min="0"')}
-              ${isStay ? `<label>מחיר לינה ידני<input type="number" data-k="priceOverride" inputmode="numeric" value="${b.priceOverride ?? ''}" placeholder="לפי המחירון"></label>
+              ${inp('adults', 'מבוגרים', 'number', 'min="0" data-re="1"')}${inp('children', 'ילדים עד 12', 'number', 'min="0" data-re="1"')}
+              ${isStay ? `<label>מחיר לינה (₪)<input type="number" min="0" data-k="priceOverride" inputmode="numeric" value="${lodgingValue(b)}"></label>
               ${inp('voucher', 'מספר שובר (אם יש)', 'text')}` : ''}
             </div>
-            <p class="muted">תינוקות לא נספרים במחיר ובתפוסה המקסימלית, אבל נספרים במספר האנשים במתחם.</p>
             ${isStay ? '<div id="grp-box"></div>' : ''}
           </section>
 
@@ -162,12 +177,14 @@ const Booking = (() => {
           </section>
 
           <section class="card"><h2>6. כרטיס אשראי ותשלום</h2>
-            <div class="fgrid">
-              <label>מסוף סליקה<select id="pay-prov">${opt({ zcredit: 'Z-Credit', icount: 'מסוף iCount' }, Store.state.settings.payProvider)}</select></label>
-            </div>
             <div id="card-box"></div>
-            <div class="iclist"><h3 class="ich">iCount (חיבור דמה)</h3>${IcountUI.lists(b)}</div>
             <div id="pay-box"></div>
+            <details class="payx"><summary>מסוף סליקה ומסמכי iCount</summary>
+              <div class="fgrid">
+                <label>מסוף סליקה<select id="pay-prov">${opt({ zcredit: 'Z-Credit', icount: 'מסוף iCount' }, Store.state.settings.payProvider)}</select></label>
+              </div>
+              <div class="iclist"><h3 class="ich">iCount (חיבור דמה)</h3>${IcountUI.lists(b)}</div>
+            </details>
           </section>
 
           <section class="card"><h2>7. הערות ללקוח</h2>
@@ -193,10 +210,9 @@ const Booking = (() => {
             <div id="files-box"></div>
           </section>
 
-          <section class="card"><h2>תזכורות בוואטסאפ</h2>
-            <p class="muted">נשלחות דרך shavit-bot (360dialog) למספר ${U.esc(b.guest.phone || 'של האורח')}. כרגע מדומה: שום הודעה לא יוצאת.</p>
-            <div id="rem-box"></div>
-          </section>`}
+`}
+
+          <section class="card tasks-card"><h2>🔔 תזכורות שלי${Tasks.openOf(b).length ? ` <span class="cnt">${Tasks.openOf(b).length}</span>` : ''}</h2><div id="task-box"></div></section>
 
           ${b.log && b.log.length ? `<section class="card"><h2>יומן פעולות</h2><ul class="log">${b.log.slice().reverse().map(l => `<li><small>${U.esc(l.at)}</small> ${U.esc(l.text)}</li>`).join('')}</ul></section>` : ''}
         </div>
@@ -205,13 +221,13 @@ const Booking = (() => {
       </div>
       <div class="mbar" id="mbar"></div>`;
     taskBox();
-    if (!isBlock) { addonBox(); cardBox(); payBox(); sigBox(); remBox(); filesBox(); if (isStay) grpBox(); }
+    if (!isBlock) { addonBox(); cardBox(); payBox(); sigBox(); filesBox(); if (isStay) grpBox(); }
     summary();
   }
 
   function warnings() {
     const out = issues(F).map(([level, , msg]) => [level, msg]);
-    if (F.kind === 'stay' && !F.unit && (F.priceOverride == null || F.priceOverride === '')) out.push(['warn', 'בלי יחידה אין מחיר לינה, ולכן הסכום ולינק התשלום יוצאים ₪0. בחרו יחידה, או הקלידו ״מחיר לינה ידני״.']);
+    if (F.kind === 'stay' && !F.unit && (F.priceOverride == null || F.priceOverride === '')) out.push(['warn', 'בלי יחידה אין מחיר לינה, ולכן הסכום ולינק התשלום יוצאים ₪0. בחרו יחידה, או הקלידו מחיר לינה.']);
     return out;
   }
 
@@ -271,7 +287,7 @@ const Booking = (() => {
 
   function summary() {
     const b = F, t = Store.totals(b), ns = Store.nights(b);
-    guestHint();
+    guestHint(); syncPrices();
     root.querySelector('#bk-warn').innerHTML = warnings().map(([k, m]) => `<p class="msg ${k}">${U.esc(m)}</p>`).join('');
     for (const o of root.querySelectorAll('output[data-sum]')) o.textContent = U.money(t.addons[o.dataset.sum] || 0);
     const isBlock = b.kind === 'block';
@@ -289,7 +305,7 @@ const Booking = (() => {
       <p class="sumhead">${U.esc(b.guest.name || 'אורח חדש')}${b.unit ? ` · יחידה ${b.unit}` : ''}<br><small>${U.dayLabel(b.from)} ${U.esc(b.checkinTime || '')} עד ${U.dayLabel(b.to)} ${U.esc(b.checkoutTime || '')} · ${+b.adults || 0} מבוגרים${+b.children ? `, ${+b.children} ילדים` : ''}${+b.infants ? `, ${+b.infants} תינוקות` : ''}</small></p>
       ${priceRows(b, t)}
       ${others.length ? `<div class="grpsum"><b>כל ההזמנה (${others.length + 1} יחידות)</b><span>סה״כ ${U.money(gt.total)} · שולם ${U.money(gt.paid)} · יתרה ${U.money(gt.balance)}</span></div>` : ''}
-      <p class="pill ${t.depositDue > 0 ? 'warn' : 'ok'}">${t.depositDue > 0 ? `חסרה מקדמה: ${U.money(t.depositDue)}` : t.balance > 0 ? 'המקדמה שולמה' : 'שולם במלואו'}</p>
+      <p class="pill ${t.depositDue > 0 ? 'warn' : t.balance <= 0 || t.deposit > 0 ? 'ok' : 'none'}">${t.depositDue > 0 ? `חסרה מקדמה: ${U.money(t.depositDue)}` : t.balance <= 0 ? 'שולם במלואו' : t.deposit > 0 ? 'המקדמה שולמה' : t.paid > 0 ? `שולם ${U.money(t.paid)}, אין מקדמה` : 'אין מקדמה בהזמנה הזאת'}</p>
       ${b.kind === 'stay' && ns.length ? `<details><summary>פירוט לילות</summary><ul class="nights">${ns.map(n => `<li><span>${U.dayLabel(n.date)}</span><span>${U.money(n.price)}${n.extra ? ` + ${U.money(n.extra)} נוספים` : ''}</span></li>`).join('')}</ul>${b.priceOverride != null && b.priceOverride !== '' ? `<p class="muted">לפי המחירון: ${U.money(t.lodgingCalc)}</p>` : ''}</details>` : ''}
       <div class="acts">
         <button class="save" data-a="save">${b.isNew ? 'יצירת ההזמנה' : 'שמירת שינויים'}</button>
@@ -322,9 +338,8 @@ const Booking = (() => {
         <label>יחידה<select data-gk="${i}.unit">${unitOpts(d)}</select></label>
         <label>כניסה<input type="date" data-gk="${i}.from" value="${d.from}"></label>
         <label>יציאה<input type="date" data-gk="${i}.to" value="${d.to}"></label>
-        ${n('adults', 'מבוגרים')}${n('children', 'ילדים עד 12')}${n('infants', 'תינוקות עד 2')}
-        <label>מחיר לינה ידני<input type="number" inputmode="numeric" data-gk="${i}.priceOverride" value="${d.priceOverride ?? ''}" placeholder="לפי המחירון"></label>
-        <label>מספר שובר (אם יש)<input type="text" data-gk="${i}.voucher" value="${U.esc(d.voucher || '')}"></label>
+        ${n('adults', 'מבוגרים')}${n('children', 'ילדים עד 12')}
+        <label>מחיר לינה (₪)<input type="number" min="0" inputmode="numeric" data-gk="${i}.priceOverride" value="${lodgingValue(d)}"></label>
       </div>
       <p class="gunote" data-gn="${i}"></p><div data-gw="${i}"></div>
       ${d.isNew ? '' : `<a class="muted" href="#booking-${d.id}">פתיחת היחידה בדף נפרד (תוספות, תשלומים)</a>`}
@@ -346,7 +361,7 @@ const Booking = (() => {
     if (q.length < 2) { box.innerHTML = ''; return; }
     const k = q.replace(/\D/g, '');
     const list = Store.state.guests.filter(g => g.name.includes(q) || (k.length >= 3 && String(g.phone).replace(/\D/g, '').includes(k))).slice(0, 6);
-    box.innerHTML = list.length ? `<ul class="cres">${list.map(g => `<li><button data-cust="${g.id}">${U.esc(g.name)} <small dir="ltr">${U.esc(g.phone)}</small>${g.vip ? ' ★' : ''}${g.blacklist ? ' <b class="bad">רשימה שחורה</b>' : ''}</button></li>`).join('')}</ul>` : '<p class="muted">לא נמצא לקוח. ממלאים את הפרטים למטה ונוצר כרטיס חדש.</p>';
+    box.innerHTML = list.length ? `<p class="muted">לקוחות קיימים, לחיצה ממלאת את הפרטים:</p><ul class="cres">${list.map(g => `<li><button data-cust="${g.id}">${U.esc(g.name)} <small dir="ltr">${U.esc(g.phone)}</small>${g.vip ? ' ★' : ''}${g.blacklist ? ' <b class="bad">רשימה שחורה</b>' : ''}</button></li>`).join('')}</ul>` : '';
   }
 
   /* ---- card details (as B-On: holder, ID, last 4 digits, expiry; never the full number) ---- */
@@ -354,7 +369,16 @@ const Booking = (() => {
     const b = F, box = root.querySelector('#card-box'); if (!box) return;
     const cs = Store.cards(b);
     box.innerHTML = `<div class="cards">${cs.length ? cs.map(c => `<div class="ccard"><b>${U.esc(c.brand || 'כרטיס')} •••• ${U.esc(c.last4)}</b><span>תוקף ${U.esc(String(c.exp || '').replace(/^(\d\d)(\d\d)$/, '$1/$2'))}</span><span>${U.esc(c.holder || b.guest.name || '')}${c.idNo ? ' · ת״ז ' + U.esc(c.idNo) : ''}</span>${c.guarantee ? '<small>כרטיס ביטחון</small>' : ''}</div>`).join('') : '<p class="muted">אין כרטיס שמור. מספר כרטיס מלא אף פעם לא נשמר אצלנו: רק טוקן של חברת הסליקה, 4 ספרות אחרונות ותוקף.</p>'}</div>
-      <div class="btns"><a class="btn pri" href="#pay-${U.esc(b.id)}" ${b.isNew ? 'data-needsave="1"' : ''}>למסך כרטיסי אשראי ותשלומים</a></div>`;
+      ${Pick(b)}`;
+  }
+
+  // Like B-On: four clear buttons. Each opens the payments screen on that one action.
+  function Pick(b) {
+    const a = (panel, label) => `<a class="btn" href="#pay-${U.esc(b.id)}" data-panel="${panel}" ${b.isNew ? 'data-needsave="1"' : ''}>${label}</a>`;
+    return `<div class="paypick">
+      <p class="pq">אני רוצה לבצע:</p><div class="pbig">${a('charge', 'חיוב חד פעמי')}${a('verify', 'אימות ושמירת אשראי')}</div>
+      <p class="pq">אני רוצה לשלוח בקשה:</p><div class="pbig">${a('request', 'בקשה לביצוע תשלום')}${a('guarantee', 'בקשה לפרטי אשראי לביטחון')}</div>
+    </div>`;
   }
 
   /* ---- files (names only in this stage) ---- */
@@ -404,19 +428,25 @@ const Booking = (() => {
 
   function addonBox() {
     const b = F, cat = Store.catalog();
-    const num = (i, f, label) => `<label>${label}<input type="number" min="0" inputmode="numeric" data-k="addons.${i}.${f}" value="${U.esc(b.addons[i][f])}"></label>`;
+    // One compact row per add-on (like B-On): name | price × qty = total | remove.
+    const num = (i, f, label, cls = '') => `<input class="anum ${cls}" type="number" min="0" inputmode="numeric" data-k="addons.${i}.${f}" value="${U.esc(b.addons[i][f])}" aria-label="${label}" title="${label}">`;
+    const price = (i, f, label) => `<span class="aprice">${num(i, f, label)}<i>₪</i></span>`;
     root.querySelector('#addon-box').innerHTML = `
-      ${b.addons.length ? b.addons.map((x, i) => `
-        <div class="addon">
-          <div class="ahead"><input class="aname" data-k="addons.${i}.name" value="${U.esc(x.name)}" aria-label="שם התוספת"><output data-sum="${x.lid}"></output><button class="sm ghost" data-rm="${i}" aria-label="הסרת ${U.esc(x.name)}">הסרה</button></div>
-          <div class="fgrid sm">${x.mode === 'item'
-            ? `${num(i, 'price', 'מחיר ליחידה (₪)')}${num(i, 'qty', 'כמות')}`
-            : `${num(i, 'adult', 'מחיר למבוגר (₪)')}${num(i, 'child', 'מחיר לילד עד 12 (₪)')}${num(i, 'adults', 'מבוגרים')}${num(i, 'children', 'ילדים')}${num(i, 'days', 'מספר ' + (x.dayWord || 'ימים'))}`}</div>
-        </div>`).join('') : '<p class="muted">אין תוספות בהזמנה הזאת.</p>'}
+      ${b.addons.length ? `<div class="alist">${b.addons.map((x, i) => `
+        <div class="arow${x.mode === 'item' ? '' : ' person'}">
+          <input class="aname" data-k="addons.${i}.name" value="${U.esc(x.name)}" aria-label="שם התוספת" title="שם התוספת">
+          <span class="acalc">${x.mode === 'item'
+            ? `${price(i, 'price', 'מחיר ליחידה')}<b class="op">×</b>${num(i, 'qty', 'כמות', 'q')}`
+            : `<span class="ap"><small>מבוגר</small>${price(i, 'adult', 'מחיר למבוגר')}<b class="op">×</b>${num(i, 'adults', 'מבוגרים', 'q')}</span>
+               <span class="ap"><small>ילד</small>${price(i, 'child', 'מחיר לילד עד 12')}<b class="op">×</b>${num(i, 'children', 'ילדים', 'q')}</span>
+               <span class="ap"><b class="op">×</b>${num(i, 'days', 'מספר ' + (x.dayWord || 'ימים'), 'q')}<small>${U.esc(x.dayWord || 'ימים')}</small></span>`}</span>
+          <b class="op">=</b><output data-sum="${x.lid}"></output>
+          <button class="sm ghost arm" data-rm="${i}" aria-label="הסרת ${U.esc(x.name)}" title="הסרה">🗑</button>
+        </div>`).join('')}</div>` : '<p class="muted">אין תוספות בהזמנה הזאת.</p>'}
       <div class="addrow">
         <label>הוספת תוספת<select id="add-pick">${cat.map(a => `<option value="${U.esc(a.id)}">${U.esc(a.name)} · ${a.mode === 'item' ? U.money(a.price) : `${U.money(a.adult)} / ${U.money(a.child)} לילד`}${a.sample ? ' (לדוגמה)' : ''}</option>`).join('')}<option value="__custom">תוספת חופשית (שם ומחיר ידניים)</option></select></label>
         <button class="pri" data-add="1">הוספה</button>
-        <button class="ghost" data-cat="1">עריכת רשימת התוספות</button>
+        <button class="sm ghost" data-cat="1">עריכת הרשימה</button>
       </div>`;
   }
 
@@ -451,7 +481,10 @@ const Booking = (() => {
 
   function payBox() {
     const b = F, t = Store.totals(b), prov = Store.state.settings.payProvider;
-    root.querySelector('#pay-box').innerHTML = `${Mock.off ? '<p class="msg warn">הסליקה באשראי עוד לא מחוברת באמת, ולכן לינק התשלום, בקשת האשראי לביטחון והחיוב לא פעילים כרגע. אפשר לרשום תשלום שהתקבל בדרך אחרת ב״רישום תשלום ידני״.</p>' : `
+    root.querySelector('#pay-box').innerHTML = `
+      <div class="btns"><button data-p="manual">רישום תשלום ידני</button></div>
+      ${Mock.off ? '<p class="msg warn">הסליקה באשראי עוד לא מחוברת באמת, ולכן לינק התשלום, בקשת האשראי לביטחון והחיוב לא פעילים כרגע. אפשר לרשום תשלום שהתקבל בדרך אחרת ב״רישום תשלום ידני״.</p>' : `
+      <details class="payx"${b.cardRequest && !b.card ? ' open' : ''}><summary>לינקים קבועים לתשלום ולאשראי לביטחון</summary>
       <div class="paylink">
         <div><b>לינק תשלום קבוע להזמנה</b><small>כל פתיחה שלו יוצרת עמוד תשלום חדש ב-${prov === 'zcredit' ? 'Z-Credit' : 'מסוף iCount'}, כי הלינקים שלהם פגים אחרי כ-30 דקות.</small></div>
         <code dir="ltr">${payLink('deposit')}</code>
@@ -473,8 +506,7 @@ const Booking = (() => {
           <button data-p="j5">${b.card ? 'החלפת כרטיס' : 'הזנת כרטיס כאן (J5)'}</button>
         </div>
         <div id="j5-session"></div>
-      </div>`}
-      <div class="btns"><button data-p="manual">רישום תשלום ידני</button></div>
+      </div></details>`}
       ${b.payments.length ? `<table class="ptab"><thead><tr><th>תאריך</th><th>סכום</th><th>אמצעי</th><th>אסמכתא</th><th>חשבונית</th></tr></thead><tbody>
         ${b.payments.map((p, i) => { const inv = (b.invoices || []).find(x => x.pay === i); return `<tr><td>${U.esc(p.at)}</td><td>${U.money(p.amount)}</td><td>${U.esc(p.method)}</td><td dir="ltr">${U.esc(p.ref || '')}</td><td>${inv ? `חשבונית מס/קבלה ${U.esc(inv.docnum)}` : `<button class="sm" data-inv="${i}">הפקה ב-iCount</button>`}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted">עוד לא נרשמו תשלומים.</p>'}
       <p class="muted">${t.balance > 0 ? `יתרה לתשלום: ${U.money(t.balance)}.` : ''} ${Mock.off ? '' : 'כל פעולות הסליקה והחשבוניות כאן מדומות.'}</p>`;
@@ -510,15 +542,6 @@ const Booking = (() => {
     taskBox();
     const h = root.querySelector('.tasks-card h2'), n = Tasks.openOf(F).length;
     if (h) h.innerHTML = `🔔 תזכורות שלי${n ? ` <span class="cnt">${n}</span>` : ''}`;
-  }
-
-  function remBox() {
-    const b = F;
-    root.querySelector('#rem-box').innerHTML = `<ul class="rems">${reminders().map(r => `
-      <li><label class="sw-l"><input type="checkbox" data-k="reminders.${r.k}" ${b.reminders[r.k] ? 'checked' : ''}> <b>${r.title}</b> <small>${U.esc(r.when)}</small></label>
-        <button class="sm" data-r="${r.k}" ${b.isNew ? 'disabled title="קודם שומרים את ההזמנה"' : ''}>שליחה עכשיו</button>
-        ${!b.isNew && Store.waLink(b) ? `<a class="btn sm wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b, r.text))}">פתיחה בוואטסאפ שלי</a>` : ''}
-        <details><summary>נוסח ההודעה</summary><p class="wa">${U.esc(r.text)}</p></details></li>`).join('')}</ul>`;
   }
 
   /* ---- actions ---- */
@@ -604,14 +627,6 @@ const Booking = (() => {
     }
   }
 
-  async function remAction(k) {
-    const r = reminders().find(x => x.k === k);
-    if (!F.guest.phone) return U.toast('חסר טלפון של האורח', 'err');
-    await Mock.whatsapp.send(F.guest.phone, r.text, k);
-    log(`נשלחה הודעת ״${r.title}״ בוואטסאפ (מדומה)`);
-    render(); U.toast(`״${r.title}״ נשלחה (מדומה)`, 'ok');
-  }
-
   async function save(after) {
     const b = F;
     if (b.kind === 'meal') b.to = U.add(b.from, 1);
@@ -649,6 +664,15 @@ const Booking = (() => {
       return;
     }
     delete b._blOk;
+    // Status set to "cancelled" on an order of several units: ask whether to cancel all of them.
+    const liveG = G.filter(d => Store.active(d));
+    if (b.status === 'cancelled' && (!orig || orig.status !== 'cancelled') && liveG.length && !b._cxOk) {
+      App.dialog('ביטול ההזמנה', `<p>בהזמנה הזאת יש עוד ${liveG.length === 1 ? 'יחידה אחת' : liveG.length + ' יחידות'}: ${liveG.map(x => `${x.unit ? 'יחידה ' + x.unit : 'בחניה'} (${U.dm(x.from)}–${U.dm(x.to)})`).join(', ')}. מה לבטל?</p>`,
+        [{ label: `ביטול כל ${liveG.length + 1} היחידות`, cls: 'danger', fn: () => { liveG.forEach(d => { d.status = 'cancelled'; }); b._cxOk = true; save(after); return true; } },
+         { label: `רק ${b.unit ? 'יחידה ' + b.unit : 'היחידה הזאת'}`, cls: 'ghost', fn: () => { b._cxOk = true; save(after); return true; } }]);
+      return;
+    }
+    delete b._cxOk;
     const isNew = b.isNew; delete b.isNew;
     Store.linkGuest(b);
     if (b.kind !== 'stay') b.unit = b.kind === 'meal' ? null : b.unit;
@@ -665,7 +689,7 @@ const Booking = (() => {
       (d.log = d.log || []).push({ at: U.now(), text: dNew ? `נוספה להזמנה של ${b.guest.name} מדף ההזמנה` : 'עודכנה מדף ההזמנה המקושרת' });
       if (before && before.unit && (before.unit !== d.unit || before.from !== d.from || before.to !== d.to)) pushes.push(...U.range(before.from, U.diff(before.from, before.to)).map(x => ({ unit: +before.unit, date: x, numAvail: 1 })));
       Store.upsert(d);
-      if (d.unit) pushes.push(...U.range(d.from, U.diff(d.from, d.to)).map(x => ({ unit: +d.unit, date: x, numAvail: 0 })));
+      if (d.unit) pushes.push(...U.range(d.from, U.diff(d.from, d.to)).map(x => ({ unit: +d.unit, date: x, numAvail: Store.active(d) ? 0 : 1 })));
     }
     for (const d of GRM) {
       const cur = Store.get(d.id); if (!cur) continue;
@@ -680,11 +704,7 @@ const Booking = (() => {
     // Side effects, all mocked.
     if (b.kind === 'stay' && b.unit) {
       if (b.source === 'booking') Mock.beds24.updateBooking(b);
-      else Mock.beds24.pushCalendar(U.range(b.from, U.diff(b.from, b.to)).map(d => ({ unit: +b.unit, date: d, numAvail: 0 })));
-    }
-    if (!Mock.off && isNew && b.kind !== 'block' && b.reminders.confirm && b.guest.phone) {
-      await Mock.whatsapp.send(b.guest.phone, reminders().find(r => r.k === 'confirm').text, 'confirm');
-      U.toast('אישור הזמנה ״נשלח״ בוואטסאפ (מדומה)');
+      else Mock.beds24.pushCalendar(U.range(b.from, U.diff(b.from, b.to)).map(d => ({ unit: +b.unit, date: d, numAvail: b.status === 'cancelled' ? 1 : 0 })));
     }
   }
 
@@ -756,7 +776,6 @@ const Booking = (() => {
     root = el;
     Tasks.bind(root, () => F, taskChanged);
     root.addEventListener('input', e => {
-      if (e.target.id === 'cust-q') { custSearch(e.target.value); return; }
       if (e.target.dataset.gk) { gInput(e.target); return; }
       const k = e.target.dataset.k; if (!k) return;
       if (k === 'unit' && e.target.value === 'all') { wholeCompound(); return; }
@@ -766,6 +785,7 @@ const Booking = (() => {
       if (k === 'priceOverride' && v === '') v = null;
       if (k === 'discount' || k === 'infants') v = +v || 0;
       s(F, k, v);
+      if (k === 'guest.name' && F.kind !== 'block' && !F.guestId) custSearch(v);
       if (k === 'adults' || k === 'children') { // keep add-on head counts in step
         for (const x of F.addons) if (x.mode === 'person') x[k] = +v || 0;
         addonBox();
@@ -777,7 +797,7 @@ const Booking = (() => {
       if (k === 'from' && F.kind !== 'stay' && F.to <= F.from) F.to = U.add(F.from, 1);
       // Dates: the browser reports a change on every typed part, so only the parts that depend on the dates
       // are re-drawn (never the field being typed in).
-      if (e.target.type === 'date' && e.target.dataset.re) { if (F.kind !== 'block') { addonBox(); remBox(); } summary(); return; }
+      if (e.target.type === 'date' && e.target.dataset.re) { if (F.kind !== 'block') addonBox(); summary(); return; }
       if (e.target.dataset.re && e.type === 'input' && e.target.tagName !== 'INPUT') render();
       else if (e.target.dataset.re && e.target.type === 'checkbox') render();
       else summary();
@@ -802,6 +822,7 @@ const Booking = (() => {
     // A press on a button must not be lost when the field being typed in re-draws the page on blur.
     root.addEventListener('mousedown', e => { if (e.target.closest('button') && document.activeElement && root.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName)) e.preventDefault(); });
     root.addEventListener('click', e => {
+      const pp = e.target.closest('a[data-panel]'); if (pp) window.PayPanel = pp.dataset.panel;
       const ns = e.target.closest('a[data-needsave]');
       if (ns) { e.preventDefault(); save(saved => leave('pay-' + saved.id)); return; }
       const b = e.target.closest('button'); if (!b) return;
@@ -852,7 +873,6 @@ const Booking = (() => {
       }
       else if (b.dataset.inv) invoice(+b.dataset.inv);
       else if (b.dataset.s) sigAction(b.dataset.s);
-      else if (b.dataset.r) remAction(b.dataset.r);
     });
   }
 

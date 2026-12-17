@@ -153,6 +153,7 @@ const Prices = (() => {
     root.innerHTML = `
       <div class="ph"><h1>מחירים וזמינות</h1><p>כל היחידות לפי ימים. המחירים כוללים מע״מ.${Mock.off ? '' : ' נתונים לדוגמה בלבד.'}</p></div>
       <div class="toolbar">
+        <button class="pri" data-nav="0">היום</button>
         <div class="seg" role="group" aria-label="מחירון">
           <button data-plan="direct" class="${V.plan === 'direct' ? 'on' : ''}">עריכת מחיר ישיר (בוט)</button>
           <button data-plan="booking" class="${V.plan === 'booking' ? 'on' : ''}">מחיר בוקינג</button>
@@ -161,7 +162,6 @@ const Prices = (() => {
           <button data-nav="-1">${V.days > 7 ? 'חודש קודם' : 'שבוע קודם'}</button>
           <label class="range"><span>${U.DAYS[U.dow(days[0])]} ${U.dm(days[0])} עד ${U.DAYS[U.dow(days.at(-1))]} ${U.dmy(days.at(-1))}</span><input type="date" id="p-start" value="${V.start}" aria-label="מתאריך"></label>
           <button data-nav="1">${V.days > 7 ? 'חודש הבא' : 'שבוע הבא'}</button>
-          <button data-nav="0">היום</button>
         </div>
         <div class="seg" role="group" aria-label="טווח">
           <button data-days="7" class="${V.days === 7 ? 'on' : ''}">7 ימים</button>

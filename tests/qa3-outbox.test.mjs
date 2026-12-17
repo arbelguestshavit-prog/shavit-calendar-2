@@ -65,7 +65,7 @@ test('the retry endpoint and the background upkeep both send what is waiting', a
   await t.call('POST', '/api/sync', { bookings: { [b.id]: b } });
   f.state.failCalendar = false;
   const r = await t.call('POST', '/api/channel/retry', {});
-  assert.equal(r.data.pending, 0); assert.equal(r.data.sent, 1);
+  assert.equal(r.data.pending, 0); assert.equal(r.data.sent, 2); // unit 7 and the whole compound
   // again, this time through GET /api/state (what every open screen does once a minute)
   f.state.failCalendar = true;
   const b2 = newBooking({ unit: 7, from: D.add(from, 1), to: D.add(from, 2) });

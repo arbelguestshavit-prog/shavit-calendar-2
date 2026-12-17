@@ -36,8 +36,15 @@ const Board = (() => {
       const list = S.bookings.filter(b => Store.active(b) && b.kind === 'meal' && b.from === d);
       return `<div class="mc${d === t ? ' today' : ''}" style="grid-column:${i + 2}">${list.map(b => `<button class="meal" data-open="${b.id}">${mealText(b)}</button>`).join('')}</div>`;
     }).join('');
+    /* "כל המתחם": open only when all seven units are free; a whole-compound order shows as booked. */
+    const whole = days.map((d, i) => {
+      const a = Store.avail(0, d);
+      const on = Store.UNITS.map(u => Store.occupant(u.id, d));
+      const wholeBk = on.every(o => o && o.whole && o.groupId && o.groupId === on[0].groupId);
+      const [cls, txt, tip] = wholeBk ? ['wbk', 'הוזמן', 'הזמנה על כל המתחם'] : a.n ? ['wfree', 'פנוי', 'כל 7 היחידות פנויות: פתוח למכירה'] : a.auto ? ['wshut', 'סגור', 'סגור אוטומטית: יש יחידה תפוסה או חסומה'] : ['wshut', 'סגור ידנית', 'נסגר ידנית במסך המחירים'];
+      return `<div class="wc ${cls}${d === t ? ' today' : ''}" style="grid-column:${i + 2}" title="${tip}">${txt}</div>`;
+    }).join('');
     const stats = days.map(d => Store.dayStats(d));
-    const occ = stats.map((s, i) => `<div class="st${days[i] === t ? ' today' : ''}" style="grid-column:${i + 2}"><b>${s.occ}/7</b><span>${V.days > 7 ? '' : ' · '}${s.pct}%</span></div>`).join('');
     const ppl = stats.map((s, i) => `<div class="st ppl${days[i] === t ? ' today' : ''}" style="grid-column:${i + 2}">${s.people}</div>`).join('');
     const notes = days.map((d, i) => `<div class="nt${d === t ? ' today' : ''}" style="grid-column:${i + 2}"><textarea data-note="${d}" aria-label="הערות ${U.dayLabel(d)}" placeholder="+">${U.esc(S.notes[d] || '')}</textarea></div>`).join('');
     const parked = S.bookings.filter(b => Store.active(b) && b.kind === 'stay' && !b.unit);
@@ -67,8 +74,8 @@ const Board = (() => {
       <div class="scroll bwrap" id="bwrap"><div class="board ${V.days > 7 ? 'wide' : ''}">
         <div class="brow head" ${cols}><div class="lab">יחידה</div>${head}</div>
         ${unitRows}
+        <div class="brow stats wrow" ${cols}><div class="lab"><b>כל המתחם</b><small>בוקינג/Airbnb: פתוח רק כשכל 7 פנויות</small></div>${whole}</div>
         <div class="brow meals" ${cols}><div class="lab"><b>ללא לינה</b><button class="plus" data-meal="1" aria-label="הזמנת ארוחות בלי לינה">+</button></div>${meals}</div>
-        <div class="brow stats" ${cols}><div class="lab">תפוסה</div>${occ}</div>
         <div class="brow stats" ${cols}><div class="lab">אנשים במתחם</div>${ppl}</div>
         <div class="brow notes" ${cols}><div class="lab">הערות היום</div>${notes}</div>
       </div></div>

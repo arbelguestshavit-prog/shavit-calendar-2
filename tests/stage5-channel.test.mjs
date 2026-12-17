@@ -23,8 +23,9 @@ test('a new Booking.com booking lands on its unit, links a guest card and closes
   assert.equal(b.guest.name, 'Lena Hoffmann');
   assert.ok(st.guests.some(g => g.id === b.guestId));
   const push = calendarPushes(await t.log()).at(-1);
-  const days = push.request.flatMap(r => r.calendar);
+  const days = push.request.filter(r => r.roomId === 772088).flatMap(r => r.calendar);
   assert.ok(days.every(d => d.numAvail === 0) && days.length === 2, 'both nights now closed on Booking.com');
+  assert.ok(push.request.find(r => r.roomId === 772793).calendar.every(d => d.numAvail === 0), 'whole compound closed too');
   t.close();
 });
 
@@ -43,7 +44,7 @@ test('the same webhook twice changes nothing; a change moves the dates; a cancel
   assert.equal(r4.data.action, 'cancelled');
   st = await t.state();
   assert.equal(Core.make(() => st).avail(4, from).n, 1);
-  const last = calendarPushes(await t.log()).at(-1).request[0].calendar;
+  const last = calendarPushes(await t.log()).at(-1).request.find(r => r.roomId === 772089).calendar;
   assert.ok(last.every(d => d.numAvail === 1));
   t.close();
 });
@@ -74,8 +75,9 @@ test('saving prices and rules pushes them to Booking.com; a moved Booking.com bo
   const t = await setup();
   const d = D.add(D.todayIL(), 20);
   await t.call('POST', '/api/sync', { ov: { booking: { [`5|${d}`]: { price: 1999 } }, direct: { [`5|${d}`]: { price: 1500 } } }, rules: { [`5|${d}`]: { minNights: 3, maxNights: 7, ctd: true } } });
-  const push = calendarPushes(await t.log()).at(-1).request;
-  assert.equal(push.length, 1);
+  const all = calendarPushes(await t.log()).at(-1).request;
+  assert.equal(all.length, 2, 'unit 5 and the whole compound');
+  const push = all.filter(r => r.roomId === 772090);
   assert.deepEqual(push[0], { roomId: 772090, calendar: [{ from: d, to: d, price1: 1999, numAvail: push[0].calendar[0].numAvail, minStay: 3, maxStay: 7, override: 'noCheckOut' }] });
   const st = await t.state();
   const bk = st.bookings.find(x => x.source === 'booking' && x.kind === 'stay' && x.unit && x.from > D.todayIL());
@@ -94,7 +96,7 @@ test('changing a rate period pushes its future dates', async () => {
   const from = D.add(D.todayIL(), 5), to = D.add(D.todayIL(), 9);
   p.push(Object.assign(JSON.parse(JSON.stringify(p[0])), { id: 'pt', name: 'סוף שבוע מיוחד', from, to, bookingPct: 30 }));
   const r = await t.call('POST', '/api/sync', { periods: p });
-  assert.equal(r.data.channelDays, 5 * 7);
+  assert.equal(r.data.channelDays, 5 * 8); // 7 units + the whole compound
   assert.equal((await t.call('POST', '/api/sync', { periods: [] })).status, 400);
   t.close();
 });
@@ -102,7 +104,7 @@ test('changing a rate period pushes its future dates', async () => {
 test('full sync and pull work and are logged', async () => {
   const t = await setup();
   const r = await t.call('POST', '/api/channel/full-sync', { days: 30 });
-  assert.equal(r.data.days, 30 * 7);
+  assert.equal(r.data.days, 30 * 8); // 7 units + the whole compound
   const p = await t.call('POST', '/api/channel/pull', {});
   assert.equal(p.status, 200);
   assert.ok((await t.log()).some(x => x.method === 'GET' && x.url.includes('/v2/bookings?modifiedFrom=')));
