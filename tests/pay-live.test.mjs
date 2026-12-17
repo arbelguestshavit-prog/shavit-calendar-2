@@ -193,3 +193,18 @@ test('one-time charge in test mode opens only the 1 ₪ check page', async () =>
   assert.equal((await t.call('GET', `/api/bookings/${b.id}`)).data.booking.payments.length, 0);
   t.close();
 });
+
+test('iCount: one document for several waiting payments puts each method in its own slot', async () => {
+  const { icountLive } = await import('../server/pay-live.js');
+  const sent = [];
+  const fetchImpl = async (url, o) => { sent.push(JSON.parse(o.body)); return new Response(JSON.stringify({ status: true, docnum: 7, doc_url: 'https://x/7' }), { headers: { 'content-type': 'application/json' } }); };
+  const ic = icountLive({ env: { ICOUNT_MODE: 'live', ICOUNT_TOKEN: 't' }, log: () => {}, fetchImpl });
+  const b = { guest: { name: 'קבוצה' }, from: '2026-12-20', to: '2026-12-22', unit: 1 };
+  const r = await ic.createDoc(b, 1000, 'מזומן + ביט + כרטיס אשראי', { doctype: 'invrec', lines: [
+    { k: 'cash', method: 'מזומן', sum: 350, payers: ['אבי', 'בני'] }, { k: 'bit', method: 'ביט', sum: 220, payers: ['גילה'] },
+    { k: 'cc', method: 'אשראי', sum: 430, last4: '4580', payments: 1, ref: 'ZC-99' }] });
+  assert.equal(r.docnum, 7);
+  const body = sent[0];
+  assert.equal(body.cash.sum, 350); assert.equal(body.cc.sum, 430); assert.equal(body.cc.confirmation_code, '99');
+  assert.equal(body.payments.bit.sum, 220); assert.equal(body.items[0].unitprice_incvat, 1000);
+});

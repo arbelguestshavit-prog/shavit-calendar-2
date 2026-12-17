@@ -137,13 +137,28 @@ export function icountLive({ env, mock, log, now = nowIso, fetchImpl = (...a) =>
     const pay = method === 'אשראי' ? { cc: { sum: amount, card_number: o.last4 || undefined, confirmation_code: o.approval || undefined, num_of_payments: o.payments || 1 } }
       : method === 'העברה בנקאית' ? { banktransfer: { sum: amount, date: (o.date || now()).slice(0, 10) } }
       : method === 'צ׳ק' ? { cheques: [{ sum: amount }] } : { cash: { sum: amount } };
+    // Several waiting payments in one document (o.lines from the payments screen): each method in its
+    // own slot, as iCount's doc/create allows: one cash sum, cheques list, one bank transfer, one card,
+    // and payment apps such as Bit under "payments".
+    const fromLines = ls => {
+      const out = {};
+      for (const l of ls) {
+        if (l.k === 'cc') out.cc = { sum: l.sum, card_number: l.last4 || undefined, num_of_payments: l.payments || 1, confirmation_code: l.ref ? String(l.ref).replace(/^ZC-/, '') : undefined };
+        else if (l.k === 'bank') out.banktransfer = { sum: l.sum, date: l.day || (now()).slice(0, 10) };
+        else if (l.k === 'cheque') (out.cheques ||= []).push({ sum: l.sum, number: l.ref || undefined });
+        else if (l.k === 'cash') out.cash = { sum: ((out.cash && out.cash.sum) || 0) + l.sum };
+        else (out.payments ||= {})[l.k === 'bit' ? 'bit' : 'other'] = { sum: l.sum, card_brand: l.method, payer_name: (l.payers || []).join(', ') || undefined };
+      }
+      return out;
+    };
+    const paid = Array.isArray(o.lines) && o.lines.length ? fromLines(o.lines) : pay;
     const body = Object.assign({
       doctype, client_name: o.toName || b.guest.name || 'אורח', email: b.guest.email || undefined, vat_id: o.idNo || b.guest.idNo || undefined,
       lang: o.lang || 'he', currency_code: o.currency || 'ILS',
       items: [{ description: o.description || `לינה בצימרים שביט ${b.from}–${b.to}${b.unit ? ` יחידה ${b.unit}` : ''}`, unitprice_incvat: amount, quantity: 1 }],
       // One document per payment, even if this is called twice for the same one.
       sanity_string: o.ref ? `shavit-${o.ref}` : undefined,
-    }, exempt ? { tax_exempt: 1 } : {}, doctype === 'invoice' ? {} : pay);
+    }, exempt ? { tax_exempt: 1 } : {}, doctype === 'invoice' ? {} : paid);
     for (const k of Object.keys(body)) if (body[k] === undefined) delete body[k];
     if (mode !== 'live') {
       await record('לא נשלח', `${IC}/doc/create (מצב ניסיון: מה שהיה נשלח)`, body, { status: false, reason: 'test_mode' });
