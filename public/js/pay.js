@@ -4,6 +4,12 @@
    Everything here is MOCKED: Z-Credit, iCount, WhatsApp, SMS and email only return sample answers. */
 const Pay = (() => {
   let root, B = null, PANEL = null;
+  /* Practice mode: on a real booking, try every payment action on a copy that lives only on this
+     screen. Nothing is saved, nothing goes to Z-Credit, iCount or the guest, and leaving the screen
+     (or the exit button) throws the copy away. Documents get practice numbers and can be opened. */
+  let PR = null;
+  const PX = ShavitProviders.make({ now: U.now, settings: () => Store.state.settings, log: () => {} });
+  const M = () => PR ? PX : Mock;
   const DOCS = { invrec: 'חשבונית מס/קבלה', receipt: 'קבלה', invoice: 'חשבונית מס', refund: 'חשבונית זיכוי', none: 'בלי מסמך' };
   const CH = { whatsapp: 'וואטסאפ', sms: 'SMS', email: 'מייל' };
   const CREDIT = { 1: 'רגיל', 8: 'תשלומים שווים', 6: 'קרדיט' };
@@ -32,6 +38,7 @@ const Pay = (() => {
     return false;
   }
   function persist(text) {
+    if (PR) { if (text) B.log.push({ at: U.now(), text: text.replace(/\((מדומה|דמו)\)/g, '(תרגול)') }); render(); return; }
     if (text) B.log.push({ at: U.now(), text });
     Store.keep(B); Store.save();
     render();
@@ -41,6 +48,8 @@ const Pay = (() => {
   }
 
   function open(id) {
+    if (PR && B && B.id === id) { render(); return; } // a refresh of the screen keeps the practice copy
+    PR = null;
     B = Store.get(id); PANEL = window.PayPanel || null; window.PayPanel = null;
     if (!B) { U.toast('ההזמנה לא נמצאה', 'err'); App.go('board'); return; }
     fill(); render();
@@ -102,8 +111,11 @@ const Pay = (() => {
         </section>`
     };
     root.innerHTML = `
+      ${PR ? `<div class="practice"><b>מצב תרגול.</b> כל מה שתעשו כאן הוא רק לניסיון: שום דבר לא נשמר בהזמנה, לא נשלח לחברת האשראי, ל-iCount או לאורח. היציאה מהמסך מוחקת את התרגול.
+        <button data-x="practice-off">יציאה מהתרגול</button></div>` : ''}
       <div class="ph"><a href="#booking-${b.id}" class="back">→ לדף ההזמנה</a><h1>כרטיסי אשראי ותשלומים</h1>
-        <p><b>${U.esc(b.guest.name)}</b> · ${b.unit ? 'יחידה ' + b.unit + ' · ' : ''}${U.dayLabel(b.from)} עד ${U.dayLabel(b.to)} · מסוף ${Store.state.settings.payProvider === 'icount' ? 'iCount' : 'Z-Credit'} · <span class="muted">הכל מדומה, שום חיוב לא יוצא</span></p></div>
+        <p><b>${U.esc(b.guest.name)}</b> · ${b.unit ? 'יחידה ' + b.unit + ' · ' : ''}${U.dayLabel(b.from)} עד ${U.dayLabel(b.to)} · מסוף ${Store.state.settings.payProvider === 'icount' ? 'iCount' : 'Z-Credit'} · <span class="muted">${PR ? 'תרגול: שום דבר לא נשמר ולא נשלח' : Mock.off ? '' : 'הכל מדומה, שום חיוב לא יוצא'}</span>
+        ${!PR && Mock.off ? '<button class="ghost" data-x="practice-on">מצב תרגול: לנסות תשלומים בלי לשמור ובלי לשלוח</button>' : ''}</p></div>
       <div class="kpis paykpi">
         <div><small>סה״כ להזמנה</small><b>${U.money(t.total)}</b></div>
         <div><small>שולם</small><b class="ok">${U.money(t.paid)}</b></div>
@@ -141,7 +153,7 @@ const Pay = (() => {
       <section class="card"><h2>תשלומים ומסמכים</h2>
         ${b.payments.length ? `<div class="scroll"><table class="ptab stack"><thead><tr><th>תאריך</th><th>סכום</th><th>אמצעי</th><th>אסמכתא</th><th>מסמך</th></tr></thead><tbody>
           ${b.payments.map((p, i) => { const inv = b.invoices.find(x => x.pay === i); return `<tr><td>${U.esc(p.at)}</td><td class="${p.amount < 0 ? 'bad' : ''}">${U.money(p.amount)}${p.currency && p.currency !== 'ILS' ? ` <small>(${SYM[p.currency]}${p.orig} × ${p.rate})</small>` : ''}${p.payments > 1 ? ` <small>${p.payments} תשלומים</small>` : ''}</td><td>${U.esc(p.method)}</td><td dir="ltr">${U.esc(p.ref || '')}</td>
-            <td>${inv ? `${U.esc(DOCS[inv.doctype] || DOCS.invrec)} ${U.esc(inv.docnum)}` : `<button class="sm" data-doc="${i}">הפקת מסמך ב-iCount</button>`}</td></tr>`; }).join('')}
+            <td>${inv ? (inv.practice ? `<button class="sm" data-x="pdoc" data-id="${inv.id}">${U.esc(DOCS[inv.doctype] || DOCS.invrec)} ${U.esc(inv.docnum)}</button>` : `${U.esc(DOCS[inv.doctype] || DOCS.invrec)} ${U.esc(inv.docnum)}`) : (Mock.off && !PR ? '' : `<button class="sm" data-doc="${i}">הפקת מסמך ב-iCount</button>`)}</td></tr>`; }).join('')}
         </tbody></table></div>` : '<p class="muted">עוד לא נרשמו תשלומים.</p>'}
       </section>
 
@@ -152,14 +164,22 @@ const Pay = (() => {
         </tbody></table></div>` : '<p class="muted">עוד אין פעולות אשראי בהזמנה הזאת.</p>'}
       </section>
 
-      ${IcountUI.section(b)}`;
+      ${PR ? '' : IcountUI.section(b)}`;
   }
 
   /* ---- actions ---- */
   async function makeDoc(i, doctype, o = {}) {
-    if (doctype === 'none' || Mock.off) return null; // no demo documents on real bookings
+    if (doctype === 'none' || (Mock.off && !PR)) return null; // no demo documents on real bookings
     const p = B.payments[i];
-    const r = await Mock.icount.createDoc(B, Math.abs(p.amount), p.method, Object.assign({ doctype }, o));
+    if (PR) {
+      const amount = Math.abs(p.amount), docnum = 'תרגול-' + (++PR.docs);
+      const inv = { id: U.uid('i'), pay: i, doctype, docnum, url: '', practice: true, amount, method: p.method, last4: p.last4 || '', payments: p.payments || 1, at: U.now(),
+        toName: o.toName || B.guest.name || '', idNo: o.idNo || B.guest.idNo || '', description: o.description || (B.kind === 'stay' ? `לינה בצימרים שביט ${U.dm(B.from)}–${U.dm(B.to)}${B.unit ? ` · יחידה ${B.unit}` : ''}` : 'הזמנה בצימרים שביט') };
+      B.invoices.push(inv);
+      B.log.push({ at: U.now(), text: `"נשלח" ל-iCount והתקבלה ${DOCS[doctype]} ${docnum} (תרגול)` });
+      return inv;
+    }
+    const r = await M().icount.createDoc(B, Math.abs(p.amount), p.method, Object.assign({ doctype }, o));
     const inv = { id: U.uid('i'), pay: i, doctype, docnum: r.docnum, url: r.doc_url };
     B.invoices.push(inv);
     B.log.push({ at: U.now(), text: `הופקה ${DOCS[doctype]} ${r.docnum} ב-iCount (מדומה)` });
@@ -174,8 +194,8 @@ const Pay = (() => {
 
   async function send(channel, to, text, template, subject) {
     if (!to) { U.toast(channel === 'email' ? 'חסר אימייל' : 'חסר טלפון', 'err'); return false; }
-    if (channel === 'email') await Mock.email.send(to, subject || 'צימרים שביט', text, template);
-    else await Mock[channel === 'sms' ? 'sms' : 'whatsapp'].send(to, text, template);
+    if (channel === 'email') await M().email.send(to, subject || 'צימרים שביט', text, template);
+    else await M()[channel === 'sms' ? 'sms' : 'whatsapp'].send(to, text, template);
     return true;
   }
 
@@ -240,40 +260,58 @@ const Pay = (() => {
       setTimeout(() => { const f = dl.querySelector('#dc-num'); if (f) f.focus(); }, 50);
     });
   }
-  const demoMode = () => !Mock.off;
+  const demoMode = () => !Mock.off || !!PR;
+
+  // What came back from iCount, as the guest and the accountant would see it (practice only).
+  function docView(inv) {
+    const exempt = !!B.vatExempt, vat = exempt ? 0 : Math.round(inv.amount * 18 / 118 * 100) / 100, m2 = n => '₪' + n.toLocaleString('he-IL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    App.dialog(`${DOCS[inv.doctype]} ${inv.docnum}`, `<div class="pdoc">
+      <p class="msg warn">מסמך תרגול. כך ייראה המסמך שיחזור מ-iCount, אבל הוא לא הופק באמת.</p>
+      <div class="pdoc-h"><div><b>צימרים שביט</b><br><small>מושב ארבל</small></div><div><b>${U.esc(DOCS[inv.doctype])}</b><br><small>מספר ${U.esc(inv.docnum)} · ${U.esc(inv.at)}</small></div></div>
+      <p>לכבוד: <b>${U.esc(inv.toName)}</b>${inv.idNo ? ` · ת״ז/ח״פ ${U.esc(inv.idNo)}` : ''}</p>
+      <table class="ptab"><thead><tr><th>תיאור</th><th>סכום</th></tr></thead><tbody>
+        <tr><td>${U.esc(inv.description)}</td><td>${m2(inv.amount)}</td></tr>
+        <tr><td class="muted">לפני מע״מ</td><td class="muted">${m2(inv.amount - vat)}</td></tr>
+        <tr><td class="muted">${exempt ? 'פטור ממע״מ (תייר)' : 'מע״מ 18%'}</td><td class="muted">${m2(vat)}</td></tr>
+        <tr><td><b>סה״כ</b></td><td><b>${m2(inv.amount)}</b></td></tr></tbody></table>
+      ${inv.doctype === 'invoice' ? '' : `<p>התקבל: ${U.esc(inv.method)}${inv.last4 ? ` · כרטיס •••• ${U.esc(inv.last4)}` : ''}${inv.payments > 1 ? ` · ${inv.payments} תשלומים` : ''} · ${m2(inv.amount)}</p>`}</div>`);
+  }
 
   async function act(x, btn) {
+    if (x === 'practice-on') { PR = { docs: 0 }; B = JSON.parse(JSON.stringify(B)); PANEL = null; render(); U.toast('מצב תרגול: שום דבר לא נשמר ולא נשלח', 'ok'); return; }
+    if (x === 'practice-off') { const id = B.id; PR = null; B = Store.get(id); PANEL = null; render(); U.toast('יצאת מהתרגול. ההזמנה חזרה למצבה האמיתי', 'ok'); return; }
+    if (x === 'pdoc') { const inv = B.invoices.find(v => v.id === btn.dataset.id); if (inv) docView(inv); return; }
     const b = B;
     if (x === 'charge') {
       const amt = +val('#c-amt'), n = +val('#c-n'), type = +val('#c-type'), cid = val('#c-card'), doc = val('#c-doc');
       if (!(amt > 0)) return U.toast('סכום לא תקין', 'err');
       if (n > 1 && type === 1) return U.toast('לתשלומים בוחרים ״תשלומים שווים״ או ״קרדיט״', 'err');
       if (!overCheck(b, amt)) return;
-      if (cid === 'new' && Store.remote && Mock.off) return securePage(amt, n, type, btn);
+      if (cid === 'new' && Store.remote && Mock.off && !PR) return securePage(amt, n, type, btn);
       if (cid === 'new' && demoMode()) {
         const c = await demoCard({ title: 'חיוב חד פעמי · הזנת כרטיס', amount: amt, payments: n, holder: b.guest.name });
         if (!c) return;
-        const r = await Mock.zcredit.callback(b, amt, false);
+        const r = await M().zcredit.callback(b, amt, false);
         chargeLog('charge', amt, c, r.ReferenceNumber, { payments: n });
         await addPayment({ amount: amt, method: 'אשראי', ref: 'ZC-' + r.ReferenceNumber, payments: n, last4: c.last4 }, doc);
         persist(`חיוב ${U.money(amt)} בכרטיס ${c.last4}${n > 1 ? ` ב-${n} תשלומים` : ''} (דמו)`); U.toast(`החיוב עבר (דמו)${doc !== 'none' ? ', המסמך הופק' : ''}`, 'ok'); return;
       }
       if (cid === 'new') {
-        const r = await Mock.zcredit.createSession(b, amt, 'deposit');
+        const r = await M().zcredit.createSession(b, amt, 'deposit');
         chargeLog('session', amt, null, r.Data.SessionId.slice(0, 10), { payments: n });
         root.querySelector('#c-out').innerHTML = `<div class="session"><p>נוצר עמוד תשלום מאובטח על ${U.money(amt)}${n > 1 ? ` ב-${n} תשלומים` : ''}:</p><code dir="ltr">${U.esc(r.Data.SessionUrl)}</code>
           <div class="btns"><button class="pri" data-x="sessok" data-amt="${amt}" data-n="${n}" data-doc="${doc}">סימולציה: התשלום הצליח</button><button class="ghost" data-x="sessfail">סימולציה: נכשל</button></div></div>`;
         Store.keep(B); Store.save(); return;
       }
       const c = card(cid);
-      const r = await Mock.zcredit.chargeToken(c, amt, { payments: n, creditType: type, holder: c.holder });
+      const r = await M().zcredit.chargeToken(c, amt, { payments: n, creditType: type, holder: c.holder });
       chargeLog('charge', amt, c, r.ReferenceNumber, { payments: n });
       await addPayment({ amount: amt, method: 'אשראי', ref: 'ZC-' + r.ReferenceNumber, payments: n, last4: c.last4 }, doc);
       persist(`חיוב ${U.money(amt)} בכרטיס ${c.last4}${n > 1 ? ` ב-${n} תשלומים` : ''} (מדומה)`); U.toast('החיוב עבר (מדומה), המסמך הופק', 'ok'); return;
     }
     if (x === 'sessok') {
       const amt = +btn.dataset.amt, n = +btn.dataset.n;
-      const r = await Mock.zcredit.callback(b, amt, false);
+      const r = await M().zcredit.callback(b, amt, false);
       chargeLog('charge', amt, { last4: r.CardNum }, r.ReferenceNumber, { payments: n });
       await addPayment({ amount: amt, method: 'אשראי', ref: 'ZC-' + r.ReferenceNumber, payments: n, last4: r.CardNum }, btn.dataset.doc);
       persist(`התקבל תשלום ${U.money(amt)} בעמוד המאובטח (מדומה)`); U.toast('התשלום התקבל (מדומה)', 'ok'); return;
@@ -288,7 +326,7 @@ const Pay = (() => {
         b.cards.push(c); chargeLog('verify', 0, c, '');
         persist(`נבדק ונשמר כרטיס ${c.last4} (דמו)`); U.toast(`הכרטיס •••• ${c.last4} נשמר. עכשיו אפשר לחייב אותו מ״כרטיסים שמורים״`, 'ok'); return;
       }
-      const r = await Mock.zcredit.verifyCard(holder);
+      const r = await M().zcredit.verifyCard(holder);
       const c = { id: U.uid('c'), token: r.Token, last4: r.CardNum, exp: r.ExpDate_MMYY, holder, idNo: val('#v-id').trim(), brand: r.CardName, at: U.now() };
       b.cards.push(c); chargeLog('verify', 0, c, '');
       persist(`נבדק ונשמר כרטיס ${c.last4} (מדומה)`); U.toast(`הכרטיס •••• ${c.last4} נשמר (מדומה)`, 'ok'); return;
@@ -328,14 +366,14 @@ const Pay = (() => {
       const d = demoMode() ? await demoCard(r.kind === 'guarantee' ? { title: 'מה שהאורח רואה: כרטיס לביטחון', hold: true, holder: r.name } : { title: 'מה שהאורח רואה: תשלום', amount: r.amount, payments: r.maxPayments > 1 ? Math.min(r.maxPayments, 3) : 1, holder: r.name }) : {};
       if (!d) return;
       if (r.kind === 'guarantee') {
-        const res = await Mock.zcredit.callback(b, 1, true);
+        const res = await M().zcredit.callback(b, 1, true);
         if (d.last4) Object.assign(res, { CardNum: d.last4, ExpDate_MMYY: d.exp });
         b.card = { token: res.Token, last4: res.CardNum, exp: res.ExpDate_MMYY, holder: r.name, at: U.now() };
         chargeLog('hold', 0, b.card, res.ReferenceNumber, { closed: 'J5 לביטחון, בלי חיוב' });
         r.status = 'paid'; persist(`האורח הזין כרטיס ביטחון ${res.CardNum} (מדומה)`); return;
       }
       const n = r.maxPayments > 1 ? Math.min(r.maxPayments, 3) : 1;
-      const res = await Mock.zcredit.callback(b, r.amount, false);
+      const res = await M().zcredit.callback(b, r.amount, false);
       if (d.last4) res.CardNum = d.last4;
       chargeLog('charge', r.amount, { last4: res.CardNum }, res.ReferenceNumber, { payments: n });
       await addPayment({ amount: r.amount, method: 'אשראי', ref: 'ZC-' + res.ReferenceNumber, payments: n, last4: res.CardNum }, r.doctype, { toName: r.toName, idNo: r.idNo, description: r.description });
@@ -361,19 +399,19 @@ const Pay = (() => {
       if (a === 'charge') {
         if (!overCheck(b, amt)) return false;
         const n = +dl.querySelector('#d-n').value;
-        const r = await Mock.zcredit.chargeToken(c, amt, { payments: n, holder: c.holder });
+        const r = await M().zcredit.chargeToken(c, amt, { payments: n, holder: c.holder });
         chargeLog('charge', amt, c, r.ReferenceNumber, { payments: n });
         await addPayment({ amount: amt, method: 'אשראי', ref: 'ZC-' + r.ReferenceNumber, payments: n, last4: c.last4 }, dl.querySelector('#d-doc').value);
         persist(`חיוב ${U.money(amt)} בכרטיס ${c.last4} (מדומה)`);
       } else if (a === 'hold') {
-        const r = await Mock.zcredit.chargeToken(c, amt, { kind: 'hold', holder: c.holder });
+        const r = await M().zcredit.chargeToken(c, amt, { kind: 'hold', holder: c.holder });
         chargeLog('hold', amt, c, r.ReferenceNumber);
         persist(`תפיסת מסגרת ${U.money(amt)} בכרטיס ${c.last4} (מדומה)`);
       } else {
         const ref = dl.querySelector('#d-ref').value;
         const max = charged.reduce((s, x) => s + x.amount, 0) - b.charges.filter(x => x.kind === 'refund' && x.last4 === c.last4).reduce((s, x) => s + x.amount, 0);
         if (amt > max) { U.toast(`אפשר לזכות עד ${U.money(Math.max(0, max))} בכרטיס הזה`, 'err'); return false; }
-        const r = await Mock.zcredit.chargeToken(c, amt, { kind: 'refund', refOrig: ref, holder: c.holder });
+        const r = await M().zcredit.chargeToken(c, amt, { kind: 'refund', refOrig: ref, holder: c.holder });
         chargeLog('refund', amt, c, r.ReferenceNumber);
         await addPayment({ amount: -amt, method: 'זיכוי אשראי', ref: 'ZC-' + r.ReferenceNumber, last4: c.last4 }, dl.querySelector('#d-doc').value);
         persist(`זיכוי ${U.money(amt)} לכרטיס ${c.last4} (מדומה)`);
@@ -386,7 +424,7 @@ const Pay = (() => {
     const b = B, h = b.charges.find(x => x.id === id); if (!h) return;
     const c = Store.cards(b).find(x => x.last4 === h.last4) || { last4: h.last4 };
     if (a === 'release') { h.closed = 'שוחררה ' + U.now(); chargeLog('release', h.amount, c, h.ref); persist(`שוחררה מסגרת ${U.money(h.amount)} (מדומה)`); return; }
-    const r = await Mock.zcredit.chargeToken(c, h.amount, { refOrig: h.ref, holder: c.holder });
+    const r = await M().zcredit.chargeToken(c, h.amount, { refOrig: h.ref, holder: c.holder });
     h.closed = 'חויבה ' + U.now();
     chargeLog('capture', h.amount, c, r.ReferenceNumber);
     await addPayment({ amount: h.amount, method: 'אשראי', ref: 'ZC-' + r.ReferenceNumber, last4: c.last4 }, 'invrec');
@@ -411,10 +449,11 @@ const Pay = (() => {
       if (!overCheck(b, amount)) return false;
       b.payments.push({ id: U.uid('p'), amount, at: U.now(), method: dl.querySelector('#mp-m').value, ref: dl.querySelector('#mp-ref').value, currency: cur, orig, rate });
       const doc = dl.querySelector('#mp-doc').value;
-      const withDoc = doc !== 'none' && !Mock.off;
-      if (withDoc && b.guest.name) {
+      const withDoc = doc !== 'none' && (!Mock.off || !!PR);
+      if (withDoc && PR && b === B) await makeDoc(b.payments.length - 1, doc);
+      else if (withDoc && b.guest.name) {
         const p = b.payments.at(-1);
-        const r = await Mock.icount.createDoc(b, amount, p.method, { doctype: doc, currency: cur });
+        const r = await M().icount.createDoc(b, amount, p.method, { doctype: doc, currency: cur });
         (b.invoices ||= []).push({ id: U.uid('i'), pay: b.payments.length - 1, doctype: doc, docnum: r.docnum, url: r.doc_url });
       }
       done(`נרשם תשלום ${U.money(amount)}${cur !== 'ILS' ? ` (${SYM[cur]}${orig} בשער ${rate})` : ''} ב${dl.querySelector('#mp-m').value}${withDoc ? ` והופקה ${DOCS[doc]} (מדומה)` : ''}`);
@@ -432,7 +471,7 @@ const Pay = (() => {
     root = el;
     root.addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b || b.disabled) return;
-      if (B) B = Store.get(B.id) || B; // fresh data may have replaced the state since the screen opened
+      if (B && !PR) B = Store.get(B.id) || B; // fresh data may have replaced the state since the screen opened
       b.disabled = true;
       try {
         if (b.dataset.ic) await IcountUI.action(b.dataset.ic, root, B, render);
