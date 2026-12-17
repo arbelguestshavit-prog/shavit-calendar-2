@@ -18,6 +18,12 @@ const Reports = (() => {
     const units = Object.fromEntries(Store.UNITS.map(u => [u.id, { nights: 0, rev: 0 }]));
     const srcs = Object.fromEntries(Object.keys(SRC).map(k => [k, { bookings: 0, nights: 0, rev: 0, addons: 0 }]));
     let nights = 0, lodging = 0, addons = 0, bookings = 0, cancelled = 0, guests = 0;
+    // Linked units of one order (same groupId) where the whole price sits on some units and others are 0:
+    // the order's lodging is shared evenly over all its unit-nights, so one unit doesn't look hugely expensive.
+    const live = Store.state.bookings.filter(b => b.kind === 'stay' && b.unit && b.status !== 'cancelled');
+    const pool = {};
+    for (const b of live) if (b.groupId) { const t = Store.totals(b), f = t.sub > 0 ? t.total / t.sub : 1, p = pool[b.groupId] = pool[b.groupId] || { rev: 0, nights: 0, zero: false }; p.rev += t.lodging * f; p.nights += U.diff(b.from, b.to); if (!(t.lodging > 0)) p.zero = true; }
+    const odd = [];
     for (const b of Store.state.bookings) {
       if (b.kind === 'block') continue;
       if (b.status === 'cancelled') { if (b.from >= first && b.from <= last) cancelled++; continue; }
@@ -29,7 +35,10 @@ const Reports = (() => {
         if (b.kind === 'stay') { src.bookings++; guests += (+b.adults || 0) + (+b.children || 0); }
       }
       if (b.kind !== 'stay' || !b.unit) continue;
-      const len = U.diff(b.from, b.to), per = len ? t.lodging * f / len : 0;
+      const len = U.diff(b.from, b.to), gp = b.groupId && pool[b.groupId], shared = gp && gp.zero && gp.nights;
+      const per = shared ? gp.rev / gp.nights : len ? t.lodging * f / len : 0;
+      // A price per night more than double the price list (for example a whole group written on one unit): listed under the table.
+      if (!shared && len && t.lodgingCalc > 0 && t.lodging > 2 * t.lodgingCalc && b.to > first && b.from <= last) odd.push({ b, per });
       for (let i = 0; i < len; i++) {
         const d = U.add(b.from, i);
         if (d < first || d > last) continue;
@@ -39,7 +48,7 @@ const Reports = (() => {
       }
     }
     const cap = Store.UNITS.length * n;
-    return { m, n, cap, nights, lodging, addons, total: lodging + addons, bookings, cancelled, guests, units, srcs,
+    return { m, n, cap, nights, lodging, addons, total: lodging + addons, bookings, cancelled, guests, units, srcs, odd,
       occ: pct(nights, cap), adr: nights ? lodging / nights : 0, revpar: lodging / cap };
   }
 
@@ -83,6 +92,8 @@ const Reports = (() => {
           ${Store.UNITS.map(u => { const x = r.units[u.id]; return `<tr><td><b>${U.esc(u.name)}</b> <small>${U.esc(u.type)}</small></td><td>${x.nights}</td>
             <td><div class="occ">${bar(x.nights, r.n)}<span>${pct(x.nights, r.n)}%</span></div></td><td>${U.money(x.rev)}${bar(x.rev, maxUnit, 'thin')}</td><td>${x.nights ? U.money(x.rev / x.nights) : '—'}</td></tr>`; }).join('')}
           </tbody><tfoot><tr><td>סה״כ</td><td>${r.nights}</td><td>${r.occ}%</td><td>${U.money(r.lodging)}</td><td>${U.money(r.adr)}</td></tr></tfoot></table>
+          <p class="muted">הזמנה של כמה יחידות יחד שהמחיר שלה רשום רק על חלק מהיחידות: המחיר מתחלק שווה בין כל היחידות שלה.</p>
+          ${r.odd.length ? `<p class="msg warn">מחיר ללילה גבוה פי 2 ויותר מהמחירון, ולכן הממוצע של היחידה קופץ (אולי הזמנת קבוצה שנרשמה על יחידה אחת): ${r.odd.map(o => `<a href="#booking-${o.b.id}">הזמנה ${U.esc(o.b.num || o.b.id)}</a> (יחידה ${o.b.unit}, ${U.money(o.per)} ללילה)`).join(' · ')}</p>` : ''}
         </section>
 
         <section class="card"><h2>לפי ערוץ מכירה · ${mLabel(month)}</h2>
@@ -116,7 +127,8 @@ const Reports = (() => {
         <button data-list="csv">ייצוא לקובץ אקסל (CSV)</button><button data-list="print">הדפסת הרשימה</button><span class="muted">${rows.length} שורות</span></div>
       <div class="scroll"><table class="rtab stack"><thead><tr>${COLS.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>
       ${rows.map(({ b, cells }) => `<tr>${cells.map((c, i) => `<td>${i === 0 ? `<a href="#booking-${b.id}">${U.esc(c)}</a>` : i === 3 ? `<span dir="ltr">${U.esc(c)}</span>` : i > 9 ? U.money(c) : U.esc(c)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${COLS.length}" class="muted">אין שורות בחודש הזה</td></tr>`}
-      </tbody>${rows.length ? `<tfoot><tr><td colspan="7">סה״כ</td><td>${sum(7)}</td><td>${sum(8)}</td><td></td><td>${U.money(sum(10))}</td><td>${U.money(sum(11))}</td><td>${U.money(sum(12))}</td></tr></tfoot>` : ''}</table></div></section>`;
+      </tbody>${rows.length ? `<tfoot><tr><td colspan="7">סה״כ</td><td>${sum(7)}</td><td>${sum(8)}</td><td></td><td>${U.money(sum(10))}</td><td>${U.money(sum(11))}</td><td>${U.money(sum(12))}</td></tr></tfoot>` : ''}</table></div>
+      <p class="muted">הסכומים ברשימה הם של כל ההזמנה, כולל לילות שנופלים בחודש אחר. כרטיס ההכנסות למעלה סופר רק את הלילות של ${mLabel(month)}, אחרי הנחה (ובלי מע״מ לתייר פטור), ולכן הסכומים לא אמורים להיות שווים.</p></section>`;
   }
   function exportCsv() {
     const q = v => `"${String(v).replace(/"/g, '""')}"`;
