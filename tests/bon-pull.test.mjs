@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setup, D } from './helpers.mjs';
+import { rowHash, HASH_COLS } from '../server/bon-pull.js';
 
 const HEAD = ['מספר הזמנה', 'שם מלא', 'תאריך כניסה', 'תאריך יציאה', 'יחידת אירוח', 'הרכב האורחים', 'עלות האירוח', 'סה"כ תוספות', 'הנחה', 'סה"כ לפני מע״מ', 'מע״מ', 'סה"כ כולל מע״מ', 'סה״כ שולם', 'יתרה לתשלום', 'סטטוס', 'נוצר בתאריך', 'טלפון', 'אימייל', 'כתובת', 'מקור ההזמנה', 'לקוח תייר / ללא מע"מ', 'משתמש'];
 const dmy = iso => iso.split('-').reverse().join('-');
@@ -89,5 +90,16 @@ test('rejects a body that is not a B-On table', async () => {
   const t = await fresh();
   const res = await t.call('POST', '/api/bon/pull', { rows: [['x']] });
   assert.equal(res.status, 400);
+  t.close();
+});
+
+test('fingerprints: the calendar gives back the same fingerprint the browser makes', async () => {
+  const t = await fresh();
+  const row = r(940);
+  await t.call('POST', '/api/bon/pull', { rows: [HEAD, row] });
+  const h = (await t.call('GET', '/api/bon/hashes')).data;
+  assert.deepEqual(h.cols, HASH_COLS);
+  assert.equal(h.hashes['940'], rowHash(HASH_COLS.map(c => row[HEAD.indexOf(c)])));
+  assert.equal(rowHash(['1,000.00 ₪']), rowHash(['1,000.00']), 'shekel sign and spaces do not count');
   t.close();
 });

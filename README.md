@@ -135,5 +135,6 @@ header row first, read in the manager's own logged-in browser. B-On is only read
   so a change made only in the calendar stays until the order changes in B-On.
 - A linked order that changed, or whose number of units changed, is only reported (`manual`).
 - Nothing is deleted. A clash: a phone booking is refused and reported, a Booking.com one goes to parking.
+`GET /api/bon/hashes` gives a fingerprint per B-On order (`rowHash` over `HASH_COLS`), so a regular check sends only rows whose fingerprint differs.
 `GET /api/bon/status` shows the last copy. Code: `server/bon-pull.js`, tests `tests/bon-pull.test.mjs`.
 
