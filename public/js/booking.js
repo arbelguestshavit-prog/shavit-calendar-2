@@ -369,7 +369,7 @@ const Booking = (() => {
       const stored = Store.get(b.id); if (stored) stored.status = b.status;
       // At check-out the payments still waiting for a document get one (or a warning if money is left).
       let docMsg = '';
-      if (a === 'checkout' && stored && typeof Pay !== 'undefined' && Pay.pendingCount(stored)) {
+      if (a === 'checkout' && stored && typeof Pay !== 'undefined') {
         try { docMsg = await Pay.checkoutDocs(stored); } catch (e) { docMsg = e.message; }
         F.payments = U.clone(stored.payments); F.invoices = U.clone(stored.invoices || []); F.log = U.clone(stored.log);
         Store.keep(stored); Store.save();

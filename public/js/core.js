@@ -242,7 +242,7 @@
       const deposit = Math.round(total * (+b.depositPct || 0) / 100);
       const paid = (b.payments || []).reduce((s, p) => s + (+p.amount || 0), 0);
       // repriced: some nights use today's price list because the dates or unit changed since the booking was made
-      return { repriced: !override && !!b.rates && ns.some(n => !n.frozen), lodgingRaw: raw, los: override ? null : los, lodgingCalc, lodging, addons, addonSum, sub, discount, beforeVat, vat, vatPct, vatExempt: !!b.vatExempt, total, deposit, paid, balance: total - paid, depositDue: Math.max(0, deposit - paid) };
+      return { repriced: !override && !!b.rates && ns.some(n => !n.frozen), lodgingRaw: raw, los: override ? null : los, lodgingCalc, lodging, addons, addonSum, sub, discount, beforeVat, vat, vatPct, vatExempt: !!b.vatExempt, total, deposit, paid, balance: total - paid, depositDue: deposit > 0 ? Math.max(0, deposit - Math.max(0, paid)) : 0 };
     }
 
     /* ---------- one checker for a stay, used by the booking page, the API and the channel import ----------

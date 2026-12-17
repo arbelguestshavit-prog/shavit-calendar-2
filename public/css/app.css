@@ -672,3 +672,4 @@ body.practicing .top::after{content:'מצב תרגול · שום דבר לא נ�
 .pendlist{display:flex;flex-direction:column;gap:2px;margin:8px 0}.bigsum{font-size:18px}
 .pdoc .prev{background:#f6f6f2;border-radius:8px;padding:6px 10px}
 .pdoc h4{margin:12px 0 4px}
+.holdrow{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:4px}.btns.col{flex-direction:column;align-items:stretch}
