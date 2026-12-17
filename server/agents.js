@@ -168,7 +168,7 @@ export const TOOLS = [
           units: Core.UNITS.map(u => ({ unit: u.id, name: u.name, type: u.type, baseGuests: u.base, maxGuests: u.max })),
           checkinTime: st.settings.checkinTime || '15:00', checkoutTime: st.settings.checkoutTime || '11:00',
           breakfast: { adult: bf.adult, child: bf.child, childAgeUpTo: 12, note: 'per person per morning' },
-          depositPercent: st.settings.depositPct ?? 30,
+          depositPercent: 0, // no deposit by default
           statuses: Core.STATUSES, salesChannels: SOURCE_TEXT, origins: Core.ORIGINS,
           you: { name: ctx.key.name, permissions: ctx.key.scopes },
           actions: TOOLS.filter(t => ctx.key.scopes.includes(t.scope)).map(t => ({ name: t.name, rest: `${t.rest[0]} /api/agent/v1${t.rest[1]}`, description: t.description })),
@@ -306,7 +306,7 @@ export const TOOLS = [
         id: ctx.newId('b'), kind: 'stay', source, status, unit, from: a.from, to: a.to, adults, children, infants: 0,
         guest: { name, phone, email: String(g.email || '').trim().slice(0, 120), idNo: '' },
         notes: String(a.notes || '').slice(0, 2000), custNotes: String(a.guestNotes || '').slice(0, 2000),
-        priceOverride: null, depositPct: st.settings.depositPct ?? 30, discount: 0, discountType: 'sum', vatExempt: false,
+        priceOverride: null, depositPct: 0, discount: 0, discountType: 'sum', vatExempt: false,
         addons: [], payments: [], card: null, cardRequest: null, invoices: [], signature: null,
         reminders: { confirm: true, deposit: true, arrival: true, checkin: true, review: false },
         checkinTime: st.settings.checkinTime || '15:00', checkoutTime: st.settings.checkoutTime || '11:00',
