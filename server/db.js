@@ -63,7 +63,7 @@ export async function loadState(db, { logLimit = 120 } = {}) {
     ov,
     rules: Object.fromEntries(rules.map(r => [`${r.unit}|${r.date}`, P(r.data)])),
     notes: Object.fromEntries(notes.map(r => [r.date, r.text])),
-    settings: set.settings || { payProvider: 'zcredit', depositPct: 30 },
+    settings: set.settings || { payProvider: 'zcredit', depositPct: 0 },
     addonCatalog: set.addonCatalog || [],
     wholeClosed: set.wholeClosed || {},
     apiLog: log.map(r => ({ at: r.at, service: r.service, method: r.method, url: r.url, request: P(r.request), response: P(r.response) })),
@@ -125,7 +125,7 @@ export function importStatements(db, st) {
     ...Object.entries(st.notes || {}).map(([d, t]) => W.note(db, d, t)),
     ...Object.entries(st.rules || {}).map(([k, r]) => W.rule(db, k, r)),
     ...['direct', 'booking'].flatMap(pl => Object.entries((st.ov || {})[pl] || {}).map(([k, o]) => W.price(db, pl, k, o))),
-    W.setting(db, 'settings', st.settings || { payProvider: 'zcredit', depositPct: 30 }),
+    W.setting(db, 'settings', st.settings || { payProvider: 'zcredit', depositPct: 0 }),
     W.setting(db, 'addonCatalog', st.addonCatalog || []),
     W.setting(db, 'wholeClosed', st.wholeClosed || {}),
   ];

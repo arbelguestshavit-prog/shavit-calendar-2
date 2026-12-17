@@ -63,7 +63,7 @@ const Store = (() => {
     const g = (name, phone) => ({ name, phone, email: '', idNo: '' });
     const B = (o) => Object.assign({
       id: U.uid('b'), unit: null, kind: 'stay', source: 'phone', status: 'confirmed',
-      guest: g('', ''), adults: 2, children: 0, notes: '', priceOverride: null, depositPct: 30,
+      guest: g('', ''), adults: 2, children: 0, notes: '', priceOverride: null, depositPct: 0,
       addons: { breakfast: { on: false, adults: 2, children: 0, days: 1 }, dinner: { on: false, adults: 2, children: 0, days: 1 } },
       payments: [], card: null, invoices: [], signature: null, ...EXTRA(),
       reminders: { confirm: true, deposit: true, arrival: true, checkin: true, review: false },
@@ -171,7 +171,7 @@ const Store = (() => {
     if (roi) Object.assign(roi, { blacklist: true, blReason: 'ביטול ברגע האחרון בלי תשלום, ורעש עד מאוחר בביקור הקודם', notes: 'לא לקבל בלי מקדמה מלאה' });
     const cohen = guests.find(x => x.name === 'משפחת כהן');
     if (cohen) Object.assign(cohen, { vip: true, notes: 'אוהבים את יחידה 1. ילד עם אלרגיה לבוטנים.' });
-    return { v: 5, guests, addonCatalog: U.clone(DEFAULT_ADDONS), bookings, notes, periods, rules, ov, wholeClosed: {}, settings: { payProvider: 'zcredit', depositPct: 30, vatPct: 18, checkinTime: '15:00', checkoutTime: '11:00' }, apiLog: [] };
+    return { v: 5, guests, addonCatalog: U.clone(DEFAULT_ADDONS), bookings, notes, periods, rules, ov, wholeClosed: {}, settings: { payProvider: 'zcredit', depositPct: 0, vatPct: 18, checkinTime: '15:00', checkoutTime: '11:00' }, apiLog: [] };
   }
 
   let S;
@@ -406,7 +406,7 @@ const Store = (() => {
     return Object.assign({
       id: U.uid('b'), unit: 1, kind: 'stay', source: 'phone', status: 'confirmed', from: t, to: U.add(t, 1),
       guest: { name: '', phone: '', email: '', idNo: '' }, adults: 2, children: 0, notes: '', priceOverride: null,
-      depositPct: S.settings.depositPct,
+      depositPct: 0, // no deposit by default (the owner's usual terms); can be set per booking
       addons: [],
       payments: [], card: null, cardRequest: null, invoices: [], signature: null,
       reminders: { confirm: false, deposit: false, arrival: false, checkin: false, review: false },
