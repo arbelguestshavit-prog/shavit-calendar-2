@@ -660,3 +660,15 @@ body.practicing .top::after{content:'מצב תרגול · שום דבר לא נ�
 .gview h3{margin:8px 0 4px}.gstay{margin:4px 0}
 .gterms{margin:10px 0}.gterms pre{white-space:pre-wrap;font:inherit;font-size:13px;background:#f6f6f2;padding:8px;border-radius:8px;max-height:180px;overflow:auto}
 .fgrid label.full{grid-column:1/-1}
+/* Payments and their documents: waiting payments, one invoice on several payments. */
+.tag.pend{display:inline-block;background:#fff1d6;border:1px solid #e8a33a;color:#7a4a00;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:700}
+.pendbar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;background:#fff8e8;border:1px solid #e8c66a;border-radius:10px;padding:8px 12px;margin-bottom:10px}
+.docbox{border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}.docbox.ok{border-style:solid;background:#f1f8f3}
+.docbox .fgrid{margin:8px 0}
+.bigleft{display:flex;flex-direction:column;align-items:center;border-radius:12px;padding:10px;margin:10px 0;background:#f6f6f2}
+.bigleft b{font-size:34px;line-height:1.2}.bigleft.bad b{color:#b3261e}.bigleft.ok b{color:#2f6b4f}
+.kbal b{font-size:1.5em}
+.docsum{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:10px}
+.pendlist{display:flex;flex-direction:column;gap:2px;margin:8px 0}.bigsum{font-size:18px}
+.pdoc .prev{background:#f6f6f2;border-radius:8px;padding:6px 10px}
+.pdoc h4{margin:12px 0 4px}

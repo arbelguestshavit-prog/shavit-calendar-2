@@ -367,8 +367,17 @@ const Booking = (() => {
     if (a === 'checkin' || a === 'checkout') {
       b.status = a === 'checkin' ? 'checkedin' : 'checkedout';
       const stored = Store.get(b.id); if (stored) stored.status = b.status;
+      // At check-out the payments still waiting for a document get one (or a warning if money is left).
+      let docMsg = '';
+      if (a === 'checkout' && stored && typeof Pay !== 'undefined' && Pay.pendingCount(stored)) {
+        try { docMsg = await Pay.checkoutDocs(stored); } catch (e) { docMsg = e.message; }
+        F.payments = U.clone(stored.payments); F.invoices = U.clone(stored.invoices || []); F.log = U.clone(stored.log);
+        Store.keep(stored); Store.save();
+      }
       log(a === 'checkin' ? 'בוצע צ׳ק אין' : 'בוצע צ׳ק אאוט'); render();
-      U.toast(a === 'checkin' ? 'האורחים סומנו כ״נכנסו״' : 'האורחים סומנו כ״יצאו״', 'ok'); return;
+      U.toast(a === 'checkin' ? 'האורחים סומנו כ״נכנסו״' : 'האורחים סומנו כ״יצאו״', 'ok');
+      if (docMsg) setTimeout(() => U.toast(docMsg, /שימו לב/.test(docMsg) ? 'err' : 'ok'), 400);
+      return;
     }
     if (a.startsWith('send-')) {
       const ch = a.slice(5);
