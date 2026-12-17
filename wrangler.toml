@@ -21,3 +21,10 @@ INTEGRATIONS = "mock"
 BEDS24_MODE = "live"
 # "1" allows "reset sample data" and loading in parts. "0" since 2026-12-16: real B-On data is in.
 DEMO_MODE = "0"
+# Card clearing (Z-Credit) and invoices (iCount), see server/pay-live.js:
+# "mock" = simulated, "test" = only the checks on the connections screen are real
+# (a 1 ₪ Z-Credit page, a read-only iCount check; guest links stay closed, no invoices),
+# "live" = guest payment links and invoices are real. "live" only with the manager's OK.
+# Secrets (encrypted, in Cloudflare): ZCREDIT_KEY, PAY_CALLBACK_SECRET, ICOUNT_TOKEN.
+ZCREDIT_MODE = "test"
+ICOUNT_MODE = "test"

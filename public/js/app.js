@@ -70,11 +70,28 @@ const App = (() => {
       ${bk.lastManual ? `<p class="muted">הורדה אחרונה למחשב: ${when(bk.lastManual)}</p>` : ''}`;
   }
 
+  // Card clearing (Z-Credit) and invoices (iCount): how connected, and the connection checks.
+  function payBox(p, when) {
+    if (!p) return '';
+    const word = { mock: 'לא מחובר (מדומה)', test: 'מצב ניסיון', live: 'מחובר באמת' };
+    const miss = [p.zcredit !== 'mock' && !p.zcKey && 'ZCREDIT_KEY', p.zcredit !== 'mock' && !p.cbSecret && 'PAY_CALLBACK_SECRET', p.icount !== 'mock' && !p.icToken && 'ICOUNT_TOKEN'].filter(Boolean);
+    const st = { open: 'נפתח, לא שולם', paid: 'שולם ואושר ע"י Z-Credit', failed: 'Z-Credit לא אישר', mismatch: 'סכום לא תואם' };
+    return `<section class="ops"><h2>סליקה וחשבוניות</h2>
+      <p><b>Z-Credit (אשראי):</b> ${word[p.zcredit]}${p.zcredit === 'test' ? '. לינקי התשלום לאורחים עדיין סגורים.' : p.zcredit === 'live' ? '. לינקי התשלום פותחים עמוד תשלום אמיתי.' : ''}<br>
+      <b>iCount (חשבוניות):</b> ${word[p.icount]}${p.icount === 'test' ? '. לא מופקות חשבוניות.' : p.icount === 'live' ? '. על כל תשלום באשראי מופקת חשבונית מס/קבלה.' : ''}</p>
+      ${miss.length ? `<p class="msg err">חסר בהגדרות Cloudflare: <span dir="ltr">${miss.join(', ')}</span></p>` : ''}
+      <div class="btns">${p.zcredit !== 'mock' ? '<button data-act="zctest">בדיקת Z-Credit: עמוד תשלום של 1 ₪</button>' : ''}${p.icount !== 'mock' ? '<button data-act="ictest">בדיקת iCount (בלי להפיק מסמך)</button>' : ''}</div>
+      ${p.tests && p.tests.length ? `<p class="muted">בדיקות אחרונות: ${p.tests.map(t => `${when(t.created_at)} ${st[t.status] || t.status}`).join(' · ')}</p>` : ''}
+      <div id="pay-out"></div></section>`;
+  }
+
   async function mocksView(el) {
     if (Store.remote) { try { await Store.pull(); } catch (e) { /* show what we have */ } }
     const L = Store.state.apiLog;
     let bk = null;
     if (Store.remote) { try { bk = await Store.api('GET', '/api/backup/status'); } catch (e) { /* older server */ } }
+    let pay = null;
+    if (Store.remote) { try { pay = await Store.api('GET', '/api/pay/status'); } catch (e) { /* older server */ } }
     const parked = Store.state.bookings.filter(b => b.overbooked && !b.unit && b.status !== 'cancelled');
     const C = Store.channel, real = Store.remote && C.mode !== 'mock', sends = real && C.mode === 'live';
     const when = iso => iso ? new Date(iso).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
@@ -93,6 +110,7 @@ const App = (() => {
           <div class="btns">${real ? '' : '<button data-ch="new">סימולציה: הזמנה חדשה מבוקינג</button><button data-ch="modify">סימולציה: שינוי הזמנה</button><button data-ch="cancel">סימולציה: ביטול הזמנה</button><button data-ch="overbook">סימולציה: הזמנה על יחידה תפוסה</button>'}<button class="ghost" data-act="fullsync">סנכרון מלא של מחירים וזמינות</button></div>
           ${parked.length ? `<p class="msg err">${parked.length} הזמנות מבוקינג נכנסו על יחידה תפוסה ומחכות בחניה: ${parked.map(b => `<a href="#booking-${b.id}">${U.esc(b.guest.name)} ${U.dm(b.from)}</a>`).join(', ')}</p>` : ''}
           <div id="ch-out"></div></section>
+        ${payBox(pay, when)}
         <section class="ops"><h2>תזכורות וואטסאפ לאורחים</h2>
           <p class="muted">${Mock.off ? 'שום תזכורת לא נשלחת לאורחים אוטומטית. כאן רואים למי כדאי לשלוח עכשיו, ואת ההודעה עצמה שולחים ידנית מעמוד ההזמנה.' : 'כאן רואים מה אמור לצאת עכשיו ואפשר לנסות שליחה מדומה.'}</p>
           <div class="btns"><button data-act="remcheck">מה אמור לצאת עכשיו?</button>${Mock.off ? '' : '<button class="ghost" data-act="remrun">שליחת התזכורות עכשיו</button>'}</div>
@@ -241,6 +259,18 @@ const App = (() => {
           else U.toast(r.changed ? `נמצאו ${r.changed} הזמנות או שינויים שפוספסו, והם נכנסו ליומן` : 'לא פוספס כלום: כל ההזמנות מ-Beds24 כבר ביומן', 'ok');
         } catch (err) { U.toast(err.message, 'err'); }
         mocksView(document.getElementById('v-mocks')); return;
+      }
+      if (a.dataset.act === 'zctest' || a.dataset.act === 'ictest') {
+        a.disabled = true;
+        const out = document.getElementById('pay-out');
+        try {
+          if (a.dataset.act === 'ictest') { await Store.api('POST', '/api/pay/icount/check', {}); U.toast('iCount קיבל את הטוקן. החיבור עובד', 'ok'); }
+          else {
+            const r = await Store.api('POST', '/api/pay/zcredit/test', {});
+            out.innerHTML = `<p class="msg ok">נפתח עמוד תשלום אמיתי של 1 ₪: <a href="${U.esc(r.url)}" target="_blank" rel="noopener">לפתיחת העמוד</a>. אחרי התשלום חזרו לכאן ורעננו. את ה-1 ₪ מבטלים בממשק של Z-Credit.</p>`;
+          }
+        } catch (err) { U.toast(err.message, 'err'); }
+        a.disabled = false; return;
       }
       if (a.dataset.act === 'remcheck' || a.dataset.act === 'remrun') {
         const box = document.getElementById('rem-out');
