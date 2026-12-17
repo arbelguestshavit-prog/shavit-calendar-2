@@ -643,3 +643,20 @@ details.payx>summary{cursor:pointer;font-weight:600;color:var(--mute)}
 .pdoc-h{display:flex;justify-content:space-between;gap:12px;border-bottom:2px solid var(--line);padding-bottom:8px;margin-bottom:10px}
 .scn button{font-size:14px;padding:6px 10px}.quick{align-items:center}.chk{display:flex;gap:8px;align-items:center;margin:8px 0}.paykpi small+small{display:block}
 .chk input{width:20px;height:20px;flex:none;margin:0}
+/* Practice mode: the sticky header carries an orange strip, so it shows at any scroll; dialogs carry a tag. */
+body.practicing .top{border-bottom:3px solid #e8a33a}
+body.practicing .top::after{content:'מצב תרגול · שום דבר לא נשמר ולא נשלח';display:block;background:#e8a33a;color:#fff;text-align:center;font-weight:700;font-size:14px;padding:3px 8px}
+.practice{position:static}
+.practice-tag{background:#e8a33a;color:#fff;font-weight:700;border-radius:8px;padding:6px 10px;margin:0 0 10px;font-size:14px}
+.practice-btn,a.btn.practice-btn{background:#fff1d6;border:2px solid #e8a33a;color:#7a4a00;font-weight:700}
+.ph .practice-btn{margin-top:8px}
+.chk{display:flex;flex-direction:row;gap:8px;align-items:center;color:var(--ink)}.chk span{flex:1}
+.fgrid label.wide{grid-column:span 2}
+@media (max-width:600px){.fgrid label.wide{grid-column:1/-1}}
+.closedreq{margin-top:10px}.closedreq summary{cursor:pointer;color:var(--mute)}
+.ptab td small{display:block}
+.gview{border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0;background:#fafaf7}
+.gbar{display:flex;justify-content:space-between;align-items:center;gap:8px;color:#2f6b4f}.glang{display:flex;gap:4px}
+.gview h3{margin:8px 0 4px}.gstay{margin:4px 0}
+.gterms{margin:10px 0}.gterms pre{white-space:pre-wrap;font:inherit;font-size:13px;background:#f6f6f2;padding:8px;border-radius:8px;max-height:180px;overflow:auto}
+.fgrid label.full{grid-column:1/-1}

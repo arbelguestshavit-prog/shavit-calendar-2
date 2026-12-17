@@ -6,7 +6,7 @@ import { exportAll, restoreAll, noteDownload, fileName as backupFileName } from 
 import '../public/js/core.js';
 import '../public/js/providers.js';
 import { loadState, isEmpty, importStatements, W, withRev, readRev } from './db.js';
-import { payPage, simplePage } from './pay-page.js';
+import { payPage, simplePage, introPage } from './pay-page.js';
 import { beds24Live, Beds24Error } from './beds24-live.js';
 import { zcreditLive, icountLive, zcMode, icMode, sessions as paySessions, PayError } from './pay-live.js';
 import * as Push from './push.js';
@@ -792,12 +792,22 @@ export async function handle(request, env, ctx) {
       const b = st.bookings.find(x => x.id === id);
       const kind = ['deposit', 'balance', 'guarantee'].includes(url.searchParams.get('k')) ? url.searchParams.get('k') : 'deposit';
       if (b.status === 'cancelled') return html(simplePage('ההזמנה בוטלה', 'אין צורך בתשלום. לשאלות אפשר לפנות אלינו בוואטסאפ.'));
+      // A link from a payment request that was cancelled or whose time ran out.
+      const rq = url.searchParams.get('r') && (b.requests || []).find(x => x.id === url.searchParams.get('r'));
+      if (rq && rq.status === 'cancelled') return html(simplePage('הבקשה בוטלה', 'בקשת התשלום הזו בוטלה. לשאלות אפשר לפנות אלינו בוואטסאפ.'));
+      if (rq && rq.status === 'open' && rq.expires && rq.expires < new Date().toISOString()) return html(simplePage('תוקף הלינק פג', 'אפשר לבקש מאיתנו לינק חדש בוואטסאפ.'));
+      if (rq && rq.status === 'paid' && kind !== 'guarantee') return html(simplePage('הבקשה כבר שולמה', 'תודה! התשלום הזה כבר התקבל.'));
       if (kind === 'guarantee' && b.card) return html(simplePage('הכרטיס כבר נשמר', `כרטיס שמסתיים ב-${b.card.last4} שמור כביטחון. תודה!`));
       const amount = amountFor(b, kind, C);
       if (amount <= 0) return html(simplePage('ההזמנה שולמה במלואה', 'תודה! אין יתרה לתשלום.'));
       // Z-Credit connected for real: a fresh real payment page, the guest goes straight there.
       if (zcMode(env) === 'live') {
         if (m[2]) throw new HttpError(403, 'אין סימולציה כש-Z-Credit מחובר באמת');
+        // First the guest sees what they pay for, the terms and (for a guarantee) why; then the secure page.
+        if (url.searchParams.get('go') !== '1') {
+          const lang = url.searchParams.get('lang') || (b.lang && b.lang !== 'he' ? 'en' : 'he');
+          return html(introPage({ b, kind, amount, lang, biz: Core.business(st.settings), terms: Core.termsFor(b, lang), money: D.money, dm: D.dm, nights: D.diff(b.from, b.to), url: url.pathname + url.search }));
+        }
         const r = await services(env, db, origin, st).zcredit.createSession(b, amount, kind);
         return Response.redirect(r.Data.SessionUrl, 302);
       }

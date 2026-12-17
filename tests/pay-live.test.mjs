@@ -92,7 +92,15 @@ test('missing secrets: a clear message and nothing sent', async () => {
 test('live: the link goes to a real page; a confirmed callback records the payment once', async () => {
   const net = fakeNet();
   const { t, b } = await rig({ ZCREDIT_MODE: 'live', ICOUNT_MODE: 'test' }, net);
-  const page = await t.call('GET', `/pay/${b.payToken}?k=deposit`);
+  // First the guest sees the booking, the amount and the terms, and nothing is asked from Z-Credit yet.
+  const intro = await t.call('GET', `/pay/${b.payToken}?k=deposit`);
+  assert.equal(intro.status, 200);
+  const ih = intro.data;
+  assert.match(ih, /התקנון/); assert.match(ih, /001674027/); assert.match(ih, /name="go" value="1"/);
+  assert.equal(net.calls.length, 0);
+  const en = (await t.call('GET', `/pay/${b.payToken}?k=deposit&lang=en`)).data;
+  assert.match(en, /I have read and agree to the terms/);
+  const page = await t.call('GET', `/pay/${b.payToken}?k=deposit&go=1`);
   assert.equal(page.status, 302);
   assert.match(page.headers.get('location'), /zcredit\.co\.il\/webcheckout\/he\/sess1/);
   const asked = +net.calls[0].body.CartItems[0].Amount;
@@ -117,12 +125,12 @@ test('live: the link goes to a real page; a confirmed callback records the payme
 test('live: an unpaid or wrong-amount page records nothing', async () => {
   const net = fakeNet({ paid: false });
   const { t, b } = await rig({ ZCREDIT_MODE: 'live' }, net);
-  await t.call('GET', `/pay/${b.payToken}?k=deposit`);
+  await t.call('GET', `/pay/${b.payToken}?k=deposit&go=1`);
   const r = await cb(t, 'sess1');
   assert.equal(r.data.ok, false);
   const net2 = fakeNet({ total: 5 });
   const x = await rig({ ZCREDIT_MODE: 'live' }, net2);
-  await x.t.call('GET', `/pay/${x.b.payToken}?k=deposit`);
+  await x.t.call('GET', `/pay/${x.b.payToken}?k=deposit&go=1`);
   assert.equal((await cb(x.t, 'sess1')).status, 409);
   assert.equal((await t.call('GET', `/api/bookings/${b.id}`)).data.booking.payments.length, 0);
   assert.equal((await x.t.call('GET', `/api/bookings/${x.b.id}`)).data.booking.payments.length, 0);
@@ -132,7 +140,7 @@ test('live: an unpaid or wrong-amount page records nothing', async () => {
 test('live iCount: an invoice per payment; an iCount failure still keeps the payment', async () => {
   const net = fakeNet();
   const { t, b } = await rig({ ZCREDIT_MODE: 'live', ICOUNT_MODE: 'live' }, net);
-  await t.call('GET', `/pay/${b.payToken}?k=deposit`);
+  await t.call('GET', `/pay/${b.payToken}?k=deposit&go=1`);
   await cb(t, 'sess1');
   const doc = net.calls.find(c => c.url.endsWith('doc/create'));
   assert.equal(doc.body.doctype, 'invrec');
@@ -144,7 +152,7 @@ test('live iCount: an invoice per payment; an iCount failure still keeps the pay
 
   const net2 = fakeNet({ icountOk: false });
   const x = await rig({ ZCREDIT_MODE: 'live', ICOUNT_MODE: 'live' }, net2);
-  await x.t.call('GET', `/pay/${x.b.payToken}?k=deposit`);
+  await x.t.call('GET', `/pay/${x.b.payToken}?k=deposit&go=1`);
   assert.equal((await cb(x.t, 'sess1')).status, 200);
   const g2 = (await x.t.call('GET', `/api/bookings/${x.b.id}`)).data.booking;
   assert.equal(g2.payments.length, 1);

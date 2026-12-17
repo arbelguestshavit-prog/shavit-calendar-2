@@ -33,3 +33,32 @@ export function payPage({ b, kind, amount, sessionUrl, provider, token, money, d
       <button class="no" name="ok" value="0">סימולציה: התשלום נכשל</button>
     </form>`);
 }
+
+/* Live mode: before the secure card page, the guest sees who they pay, for which stay, how much,
+   the terms (must be accepted) and, for a guarantee, that nothing is charged now. Hebrew or English. */
+const IT = {
+  he: { dir: 'rtl', pay: 'תשלום להזמנה', bal: 'תשלום יתרה', hold: 'כרטיס אשראי לביטחון', stay: 'פרטי ההזמנה', unit: 'יחידה', nights: 'לילות', terms: 'התקנון', agree: 'קראתי ואני מסכים/ה לתקנון', go: 'המשך לתשלום מאובטח', goHold: 'המשך להזנת כרטיס מאובטחת', secure: 'פרטי הכרטיס מוזנים בעמוד המאובטח של חברת הסליקה ונשמרים אצלה בלבד, לא אצלנו.', other: 'English', otherLang: 'en', osek: 'עוסק מורשה',
+    holdWhy: 'הכרטיס <b>לא מחויב עכשיו</b>. הוא נשמר אצל חברת הסליקה כביטחון להזמנה, ויחויב רק לפי התקנון: ביטול מאוחר, אי הגעה או נזק ליחידה. לפני כל חיוב כזה נעדכן אותך. אחרי העזיבה הביטחון מתבטל.' },
+  en: { dir: 'ltr', pay: 'Booking payment', bal: 'Balance payment', hold: 'Credit card guarantee', stay: 'Your booking', unit: 'Unit', nights: 'nights', terms: 'Terms', agree: 'I have read and agree to the terms', go: 'Continue to secure payment', goHold: 'Continue to secure card entry', secure: 'Card details are entered on the payment company\'s secure page and kept by them only, not by us.', other: 'עברית', otherLang: 'he', osek: 'Business no.',
+    holdWhy: 'Your card <b>is not charged now</b>. It is kept by the payment company as a guarantee for the booking, and is charged only as the terms say: late cancellation, no-show or damage. We will tell you before any such charge. The guarantee ends after check-out.' },
+};
+export function introPage({ b, kind, amount, lang, biz, terms, money, dm, nights, url }) {
+  const L = IT[lang] || IT.he, hold = kind === 'guarantee';
+  const u = new URL(url, 'https://x');
+  u.searchParams.set('lang', L.otherLang); const other = u.pathname + u.search;
+  u.searchParams.set('lang', lang); u.searchParams.set('go', '1'); const go = u.pathname + u.search;
+  const title = hold ? L.hold : kind === 'balance' ? L.bal : L.pay;
+  return shell(title, `<div dir="${L.dir}">
+    <p style="text-align:end;margin:0"><a href="${esc(other)}">${L.other}</a></p>
+    <h1>${esc(title)}</h1>
+    <p><b>${L.stay}:</b> <bdi>${esc(b.guest.name)}</bdi> · <bdi dir="ltr">${dm(b.from)} – ${dm(b.to)}</bdi>${nights > 0 ? ` (${nights} ${L.nights})` : ''}${b.unit ? ` · ${L.unit} ${b.unit}` : ''}</p>
+    ${hold ? `<p class="demo">${L.holdWhy}</p>` : `<div class="amt">${money(amount)}</div>`}
+    <details><summary>${L.terms}</summary><pre style="white-space:pre-wrap;font:inherit;font-size:14px">${esc(terms)}</pre></details>
+    <form method="get" action="${esc(u.pathname)}" onsubmit="return document.getElementById('ag').checked||(alert('${lang === 'he' ? 'צריך לאשר את התקנון' : 'Please accept the terms'}'),false)">
+      ${[...u.searchParams].map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('')}
+      <label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="ag" required style="width:20px;height:20px"> ${L.agree}</label>
+      <button class="ok">${hold ? L.goHold : L.go}</button>
+    </form>
+    <p class="muted">🔒 ${L.secure}</p>
+    <p class="muted">${esc(lang === 'he' ? biz.name : biz.nameEn)} · ${L.osek} ${esc(biz.osek)} · <span dir="ltr">${esc(biz.phone)}</span></p></div>`);
+}
