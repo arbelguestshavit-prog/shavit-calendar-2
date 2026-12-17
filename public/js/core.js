@@ -333,9 +333,9 @@
      Room ids of the Beds24 trial account (property 375079 "צימרים שביט", created 2026-12-15).
      settings.beds24Rooms can override them per unit. */
   const BEDS24_PROPERTY = 375079;
-  /* Unit 0 is "כל המתחם": an eighth Beds24 room sold on Booking.com/Airbnb as one listing.
-     Until that room exists (or settings.beds24Rooms[0] names it) nothing is sent for it. */
-  const BEDS24_ROOMS = { 1: 772086, 2: 772087, 3: 772088, 4: 772089, 5: 772090, 6: 772091, 7: 772092 };
+  /* Unit 0 is "כל המתחם": the eighth Beds24 room (772793, created 2026-12-17), sold on
+     Booking.com/Airbnb as one listing for all seven units. */
+  const BEDS24_ROOMS = { 1: 772086, 2: 772087, 3: 772088, 4: 772089, 5: 772090, 6: 772091, 7: 772092, 0: 772793 };
   const beds24 = {
     propertyId: BEDS24_PROPERTY,
     rooms: BEDS24_ROOMS,

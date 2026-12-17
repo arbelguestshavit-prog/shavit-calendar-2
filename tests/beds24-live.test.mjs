@@ -13,7 +13,7 @@ function fakeBeds24() {
     if (u.pathname === '/v2/authentication/setup') return h.code === 'GOOD-CODE' ? res(200, { token: 'T1', expiresIn: 86400, refreshToken: 'R1' }) : res(400, { error: 'bad code' });
     if (u.pathname === '/v2/authentication/token') { refreshUses++; return h.refreshToken === 'R1' ? res(200, { token: 'T2', expiresIn: 86400 }) : res(401, {}); }
     if (!['T1', 'T2'].includes(h.token)) return res(401, { error: 'token' });
-    if (u.pathname === '/v2/properties') return res(200, { success: true, data: [{ id: 375079, name: 'צימרים שביט', roomTypes: [1, 2, 3, 4, 5, 6, 7].map(n => ({ id: 772085 + n, name: 'יחידה ' + n })) }] });
+    if (u.pathname === '/v2/properties') return res(200, { success: true, data: [{ id: 375079, name: 'צימרים שביט', roomTypes: [1, 2, 3, 4, 5, 6, 7].map(n => ({ id: 772085 + n, name: 'יחידה ' + n })).concat({ id: 772793, name: 'כל המתחם' }) }] });
     if (u.pathname === '/v2/bookings' && init.method === 'GET') return res(200, { success: true, count: 0, data: [] });
     return res(200, [{ success: true }]);
   };
@@ -67,7 +67,7 @@ test('live mode: calendar goes to Beds24 with the real room ids; expired token i
   const r = await t.call('POST', '/api/channel/full-sync', { days: 1 });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const push = f.calls.find(c => c.method === 'POST' && c.path === '/v2/inventory/rooms/calendar');
-  assert.ok(push); assert.deepEqual(push.body.map(x => x.roomId).sort(), [772086, 772087, 772088, 772089, 772090, 772091, 772092]);
+  assert.ok(push); assert.deepEqual(push.body.map(x => x.roomId).sort(), [772086, 772087, 772088, 772089, 772090, 772091, 772092, 772793], 'seven units and the whole compound');
   assert.equal(push.headers.token, 'T2'); assert.equal(f.refreshUses, 1);
   t.close();
 });
