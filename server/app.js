@@ -8,6 +8,7 @@ import '../public/js/providers.js';
 import { loadState, isEmpty, importStatements, W, withRev, readRev } from './db.js';
 import { payPage, simplePage } from './pay-page.js';
 import { beds24Live, Beds24Error } from './beds24-live.js';
+import { zcreditLive, icountLive, zcMode, icMode, sessions as paySessions, PayError } from './pay-live.js';
 import * as Push from './push.js';
 import { runTaskAlerts, taskNext, pushOpts } from './alerts.js';
 import { planBonPull, HASH_COLS } from './bon-pull.js';
@@ -42,6 +43,10 @@ function services(env, db, origin, st) {
   if ((env.BEDS24_MODE || 'mock') !== 'mock') {
     svc.beds24 = beds24Live({ env, db, mock: svc.beds24, log, now: nowText, fetchImpl: typeof env.BEDS24_FETCH === 'function' ? env.BEDS24_FETCH : undefined });
   }
+  // Card clearing (Z-Credit) and invoices (iCount) may be real too, each by its own switch (server/pay-live.js).
+  const payFetch = typeof env.PAY_FETCH === 'function' ? env.PAY_FETCH : undefined;
+  if (zcMode(env) !== 'mock') svc.zcredit = zcreditLive({ env, db, mock: svc.zcredit, log, now: nowText, base: origin, fetchImpl: payFetch });
+  if (icMode(env) !== 'mock') svc.icount = icountLive({ env, mock: svc.icount, log, now: nowText, fetchImpl: payFetch });
   return svc;
 }
 
@@ -325,20 +330,24 @@ async function recordGatewayPayment(db, env, origin, ev) {
   if (!b) throw new HttpError(404, 'ההזמנה לא נמצאה');
   const svc = services(env, db, origin, st);
   const at = nowText();
+  const zcTag = zcMode(env) === 'mock' ? ' (מדומה)' : '', icTag = icMode(env) === 'live' ? '' : ' (מדומה)';
   let invoice = null;
   if (ev.kind === 'guarantee') {
     b.card = { token: ev.token, last4: ev.last4, exp: ev.exp, gw: true };
-    b.log.push({ at, text: `האורח הזין כרטיס ביטחון ${ev.last4} דרך הלינק (מדומה)` });
+    b.log.push({ at, text: `האורח הזין כרטיס ביטחון ${ev.last4} דרך הלינק${zcTag}` });
   } else {
     const p = { id: newId('p'), amount: ev.amount, at, method: 'אשראי', ref: `${ev.provider === 'zcredit' ? 'ZC' : 'IC'}-${ev.ref}`, gw: true };
     b.payments.push(p);
-    b.log.push({ at, text: `התקבל תשלום ${D.money(ev.amount)} באשראי דרך הלינק (מדומה)` });
-    const r = await svc.icount.createDoc(b, ev.amount, 'אשראי');
+    b.log.push({ at, text: `התקבל תשלום ${D.money(ev.amount)} באשראי דרך הלינק${zcTag}` });
+    // A real payment is recorded even if the invoice fails: the invoice can be made by hand later.
+    let r = null;
+    try { r = await svc.icount.createDoc(b, ev.amount, 'אשראי', { ref: p.ref, last4: ev.last4, approval: ev.approval }); }
+    catch (e) { b.log.push({ at, text: `החשבונית לא הופקה ב-iCount: ${e.message}. צריך להפיק אותה ידנית.` }); }
     if (r && r.status) {
       invoice = { id: newId('i'), pay: b.payments.length - 1, docnum: r.docnum, url: r.doc_url, gw: true };
       b.invoices.push(invoice);
-      b.log.push({ at, text: `הופקה חשבונית מס/קבלה ${r.docnum} ב-iCount (מדומה)` });
-    }
+      b.log.push({ at, text: `הופקה חשבונית מס/קבלה ${r.docnum} ב-iCount${icTag}` });
+    } else if (r && r.reason === 'test_mode') b.log.push({ at, text: 'iCount במצב ניסיון: חשבונית לא הופקה. צריך להפיק אותה ידנית.' });
     if (b.guest.phone) await svc.whatsapp.send(b.guest.phone, `תודה ${(b.guest.name || '').split(' ')[0]}! קיבלנו תשלום של ${D.money(ev.amount)}.${invoice ? ` החשבונית: ${invoice.url}` : ''}`, 'payment_received');
   }
   await db.batch([
@@ -351,7 +360,24 @@ async function recordGatewayPayment(db, env, origin, ev) {
 function zcreditEvent(x) {
   const parts = String(x.UniqueID || x.UniqueId || '').split('-');
   const kind = x.IsJ5 ? 'guarantee' : parts.length >= 3 ? parts[parts.length - 2] : 'deposit';
-  return { provider: 'zcredit', ref: String(x.ReferenceNumber || ''), bookingId: parts.length >= 3 ? parts.slice(0, -2).join('-') : parts[0], kind, amount: +x.Total || 0, token: x.Token, last4: x.CardNum, exp: x.ExpDate_MMYY, payload: x };
+  return { provider: 'zcredit', ref: String(x.ReferenceNumber || ''), bookingId: parts.length >= 3 ? parts.slice(0, -2).join('-') : parts[0], kind, amount: +x.Total || 0, token: x.Token, last4: x.CardNum, exp: x.ExpDate_MMYY, approval: x.ApprovalNumber, payload: x };
+}
+
+// A real Z-Credit callback. Trusted only for a payment page we opened, and only after
+// Z-Credit itself confirms it. Booking, kind and amount come from our own record, not from the call.
+async function realZcreditCallback(db, env, origin, x) {
+  const sid = String(x.SessionId || x.SessionID || '');
+  const s = await paySessions.get(db, sid);
+  if (!s) throw new HttpError(404, 'עמוד תשלום לא מוכר');
+  if (s.status === 'paid') return { ok: true, duplicate: true };
+  const svc = services(env, db, origin, null);
+  const st = await svc.zcredit.sessionStatus(sid);
+  if (!st.ok) { await paySessions.done(db, sid, 'failed', st.ref); return { ok: false, error: 'Z-Credit לא אישר את התשלום' }; }
+  if (Math.abs(st.total - s.amount) > 0.01) { await paySessions.done(db, sid, 'mismatch', st.ref); throw new HttpError(409, `הסכום ב-Z-Credit (${st.total}) שונה מהסכום שביקשנו (${s.amount})`); }
+  if (s.test) { await paySessions.done(db, sid, 'paid', st.ref); return { ok: true, test: true }; }
+  const r = await recordGatewayPayment(db, env, origin, { provider: 'zcredit', ref: st.ref || sid, bookingId: s.booking_id, kind: s.kind, amount: s.amount, token: st.token, last4: st.last4, exp: st.exp, approval: x.ApprovalNumber, payload: x });
+  await paySessions.done(db, sid, 'paid', st.ref);
+  return { ok: true, duplicate: !!r.duplicate, invoice: r.invoice || null };
 }
 
 /* ---------- stage 5: bookings coming in from the channel manager ---------- */
@@ -602,8 +628,9 @@ export async function handle(request, env, ctx) {
     // Stage 4: the payment provider tells us a payment went through.
     if ((m = path.match(/^\/api\/pay\/callback\/(zcredit)$/)) && method === 'POST') {
       if (!secretOk(request, url, env.PAY_CALLBACK_SECRET)) throw new HttpError(403, 'סוד לא נכון');
-      const ev = zcreditEvent(await body(request));
-      // With a real provider, here we would also ask Z-Credit to confirm the transaction before trusting it.
+      const x = await body(request);
+      if (zcMode(env) !== 'mock') return json(await realZcreditCallback(db, env, origin, x));
+      const ev = zcreditEvent(x);
       return json(await recordGatewayPayment(db, env, origin, ev).then(r => ({ ok: true, duplicate: !!r.duplicate, invoice: r.invoice || null })));
     }
 
@@ -715,6 +742,47 @@ export async function handle(request, env, ctx) {
       return json(await runTaskAlerts(db, env, origin, { force: url.searchParams.get('force') === '1', now: url.searchParams.get('now') || undefined }));
     }
 
+    // Where Z-Credit sends the guest back after paying or leaving its page.
+    if (path === '/pay/ok') return html(simplePage('תודה!', 'התשלום נקלט. אישור יישלח אליך בקרוב. נתראה בצימרים שביט.'));
+    if (path === '/pay/cancel') return html(simplePage('התשלום לא הושלם', 'לא בוצע חיוב. אפשר לחזור ללינק ששלחנו ולנסות שוב, או לפנות אלינו בוואטסאפ.'));
+
+    // The connections screen: are Z-Credit and iCount connected, and checking them (behind the site login).
+    if (path === '/api/pay/status' && method === 'GET') {
+      return json({ zcredit: zcMode(env), icount: icMode(env), zcKey: !!env.ZCREDIT_KEY, icToken: !!env.ICOUNT_TOKEN, cbSecret: !!env.PAY_CALLBACK_SECRET, tests: zcMode(env) === 'mock' ? [] : await paySessions.lastTests(db) });
+    }
+    if (path.startsWith('/api/pay/') && !path.startsWith('/api/pay/callback/') && method === 'POST' && request.headers.get('sec-fetch-site') === 'cross-site') throw new HttpError(403, 'רק מתוך האתר');
+    if (path === '/api/pay/zcredit/test' && method === 'POST') {
+      if (zcMode(env) === 'mock') throw new HttpError(400, 'Z-Credit עוד לא מחובר (ZCREDIT_MODE הוא mock).');
+      const r = await services(env, db, origin, null).zcredit.createSession(null, 1, 'test', { test: true });
+      return json({ ok: true, url: r.Data.SessionUrl });
+    }
+    // One-time charge by the manager with a new card: the card is typed into Z-Credit's own secure
+    // page, shown inside our screen. Card numbers never pass through this server.
+    if (path === '/api/pay/zcredit/charge' && method === 'POST') {
+      if (zcMode(env) === 'mock') throw new HttpError(400, 'Z-Credit עוד לא מחובר, ולכן אין עמוד להזנת אשראי.');
+      const q = await body(request);
+      if (zcMode(env) === 'test') {
+        const r = await services(env, db, origin, null).zcredit.createSession(null, 1, 'test', { test: true });
+        return json({ ok: true, test: true, url: r.Data.SessionUrl, sessionId: r.Data.SessionId });
+      }
+      const amount = Math.round(+q.amount * 100) / 100;
+      if (!(amount > 0)) throw new HttpError(400, 'סכום לא תקין');
+      const st = await loadState(db, { logLimit: 0 });
+      const b = st.bookings.find(x => x.id === q.bookingId);
+      if (!b) throw new HttpError(404, 'ההזמנה לא נמצאה');
+      const r = await services(env, db, origin, st).zcredit.createSession(b, amount, 'charge', { payments: q.payments, creditType: q.creditType });
+      return json({ ok: true, url: r.Data.SessionUrl, sessionId: r.Data.SessionId });
+    }
+    if ((m = path.match(/^\/api\/pay\/session\/([\w-]+)$/)) && method === 'GET') {
+      const s = await paySessions.get(db, m[1]);
+      if (!s) throw new HttpError(404, 'לא נמצא');
+      return json({ status: s.status, test: !!s.test, amount: s.amount, ref: s.ref });
+    }
+    if (path === '/api/pay/icount/check' && method === 'POST') {
+      if (icMode(env) === 'mock') throw new HttpError(400, 'iCount עוד לא מחובר (ICOUNT_MODE הוא mock).');
+      return json(await services(env, db, origin, null).icount.check());
+    }
+
     // Stage 4: the permanent payment link the guest gets: /pay/<token>?k=deposit|balance|guarantee
     if ((m = path.match(/^\/pay\/([a-z0-9]+)(\/simulate)?$/))) {
       const id = await findByToken(db, m[1]);
@@ -727,8 +795,14 @@ export async function handle(request, env, ctx) {
       if (kind === 'guarantee' && b.card) return html(simplePage('הכרטיס כבר נשמר', `כרטיס שמסתיים ב-${b.card.last4} שמור כביטחון. תודה!`));
       const amount = amountFor(b, kind, C);
       if (amount <= 0) return html(simplePage('ההזמנה שולמה במלואה', 'תודה! אין יתרה לתשלום.'));
+      // Z-Credit connected for real: a fresh real payment page, the guest goes straight there.
+      if (zcMode(env) === 'live') {
+        if (m[2]) throw new HttpError(403, 'אין סימולציה כש-Z-Credit מחובר באמת');
+        const r = await services(env, db, origin, st).zcredit.createSession(b, amount, kind);
+        return Response.redirect(r.Data.SessionUrl, 302);
+      }
       // Real bookings while the payment company is not connected yet: an honest page, no demo, no "paid" button.
-      if (isMock && !pretend) {
+      if ((isMock && !pretend) || zcMode(env) === 'test') {
         if (m[2]) throw new HttpError(403, 'תשלום באשראי דרך הלינק עוד לא פעיל');
         return html(simplePage('תשלום באשראי דרך הלינק עוד לא פעיל', 'כדי לשלם או למסור פרטי אשראי אפשר לפנות אלינו בוואטסאפ או בטלפון. תודה, צימרים שביט.'));
       }
@@ -755,6 +829,7 @@ export async function handle(request, env, ctx) {
   } catch (e) {
     if (e instanceof AgentError) return json({ error: e.message }, e.status);
     if (e instanceof Beds24Error) return json({ error: e.message }, e.status);
+    if (e instanceof PayError) return json({ error: e.message }, e.status);
     if (e instanceof HttpError) return json(Object.assign({ error: e.message }, e.data || {}), e.status);
     console.error(e);
     return json({ error: 'תקלה בשרת: ' + (e && e.message) }, 500);
