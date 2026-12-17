@@ -13,38 +13,7 @@ const Booking = (() => {
   const KIND = { stay: 'לינה', meal: 'ללא לינה (ארוחות בלבד)', block: 'חסימת יחידה' };
   const LANGS = { he: 'עברית', en: 'English', ru: 'Русский' };
   const DOCS = { invrec: 'חשבונית מס/קבלה', receipt: 'קבלה', invoice: 'חשבונית מס', refund: 'חשבונית זיכוי' };
-  // Sample terms in the guest's language. Each booking keeps its own editable copy (b.terms).
-  const TERMS = {
-    he: [
-      'שעת כניסה מ-{in}, שעת יציאה עד {out}. יציאה מאוחרת בתיאום מראש ובכפוף לזמינות.',
-      'מקדמה של {pct}% משריינת את ההזמנה. היתרה משולמת עד יום ההגעה.',
-      'ביטול עד 14 יום לפני ההגעה: ללא חיוב. 7–13 יום: חיוב 50% מהמקדמה. פחות מ-7 ימים: חיוב המקדמה המלאה.',
-      'אין לעשן בתוך היחידות. מספר האורחים לא יעלה על המספר שהוזמן.',
-      'האורחים אחראים לנזק שייגרם ליחידה ולציוד במהלך השהייה.',
-    ],
-    en: [
-      'Check-in from {in}, check-out by {out}. Late check-out by prior arrangement and subject to availability.',
-      'A deposit of {pct}% secures the booking. The balance is paid by the day of arrival.',
-      'Cancellation up to 14 days before arrival: free. 7–13 days: 50% of the deposit is charged. Less than 7 days: the full deposit is charged.',
-      'No smoking inside the units. The number of guests may not exceed the number booked.',
-      'Guests are responsible for any damage to the unit and its equipment during the stay.',
-    ],
-    ru: [
-      'Заезд с {in}, выезд до {out}. Поздний выезд по предварительной договорённости и при наличии возможности.',
-      'Предоплата {pct}% гарантирует бронирование. Остаток оплачивается до дня заезда.',
-      'Отмена за 14 дней до заезда и ранее: бесплатно. За 7–13 дней: удерживается 50% предоплаты. Менее чем за 7 дней: удерживается вся предоплата.',
-      'Курение внутри номеров запрещено. Число гостей не должно превышать забронированное.',
-      'Гости несут ответственность за ущерб номеру и оборудованию во время проживания.',
-    ],
-  };
-  // Lines 2 and 3 talk about the deposit; with no deposit (0%) they are replaced, so the text still makes sense.
-  const TERMS_NODEP = {
-    he: ['ההזמנה משוריינת עם אישור ההזמנה. התשלום משולם עד יום ההגעה.', 'ביטול עד 14 יום לפני ההגעה: ללא חיוב. ביטול מאוחר יותר: בתיאום עם המקום.'],
-    en: ['The booking is secured once it is confirmed. Payment is made by the day of arrival.', 'Cancellation up to 14 days before arrival: free. Later cancellation: by arrangement with the property.'],
-    ru: ['Бронирование действительно после подтверждения. Оплата производится до дня заезда.', 'Отмена за 14 дней до заезда и ранее: бесплатно. Более поздняя отмена: по договорённости с администрацией.'],
-  };
-  const termsLines = (b, lang) => { const L = (TERMS[lang] || TERMS.he).slice(); if (!(+b.depositPct > 0)) L.splice(1, 2, ...(TERMS_NODEP[lang] || TERMS_NODEP.he)); return L; };
-  const termsTemplate = (b, lang) => termsLines(b, lang).map((x, i) => `${i + 1}. ${x.replace('{pct}', +b.depositPct || 0).replace('{in}', b.checkinTime || '15:00').replace('{out}', b.checkoutTime || '11:00')}`).join('\n');
+  const termsTemplate = (b, lang) => ShavitCore.terms(b, lang);
   const termsText = () => F.terms != null ? F.terms : termsTemplate(F, F.lang || 'he');
 
   const g = (o, path) => path.split('.').reduce((a, k) => a == null ? a : a[k], o);
@@ -119,7 +88,7 @@ const Booking = (() => {
       ${b.isNew || isBlock ? '' : `<div class="bktools" role="toolbar" aria-label="פעולות על ההזמנה">
         <button data-t="print">צפייה והדפסה</button>
         <span class="sendgrp" role="group" aria-label="שליחת ההזמנה לאישור וחתימה"><span>שליחה לאישור וחתימה:</span><button data-t="send-whatsapp">וואטסאפ</button><button data-t="send-sms">SMS</button><button data-t="send-email">מייל</button></span>
-        <a class="btn" href="#pay-${U.esc(b.id)}">כרטיסי אשראי ותשלומים</a>
+        <a class="btn" href="#pay-${U.esc(b.id)}">כרטיסי אשראי ותשלומים</a>${Mock.off ? `<a class="btn practice-btn" href="#pay-${U.esc(b.id)}" data-panel="practice" title="לנסות חיובים, החזרים ומסמכים בלי לשמור ובלי לשלוח">תרגול תשלומים</a>` : ''}
         <button data-t="files">קבצים${b.files && b.files.length ? ` (${b.files.length})` : ''}</button>
         ${b.guestId ? `<a class="btn ghost" href="#guest-${U.esc(b.guestId)}">כרטיס לקוח</a>` : ''}
         ${b.status !== 'cancelled' && b.kind === 'stay' ? (b.status === 'checkedin' ? '<button class="pri" data-t="checkout">צ׳ק אאוט</button>' : b.status !== 'checkedout' ? '<button class="pri" data-t="checkin">צ׳ק אין</button>' : '') : ''}

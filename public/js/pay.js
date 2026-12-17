@@ -12,12 +12,21 @@ const Pay = (() => {
   const M = () => PR ? PX : Mock;
   const DOCS = { invrec: 'חשבונית מס/קבלה', receipt: 'קבלה', invoice: 'חשבונית מס', refund: 'חשבונית זיכוי', none: 'בלי מסמך' };
   const CH = { whatsapp: 'וואטסאפ', sms: 'SMS', email: 'מייל' };
+  // How long a payment request link works, and when the guest gets a reminder if they did not pay.
+  const EXPIRY = { 1: 'יום אחד', 3: '3 ימים', 7: 'שבוע', arrival: 'עד יום ההגעה', none: 'בלי הגבלה' };
+  const REMIND = { 0: 'בלי תזכורת', 1: 'אחרי יום', 2: 'אחרי יומיים', 3: 'אחרי 3 ימים' };
+  const stamp = () => new Date().toISOString();
+  const expired = r => r.status === 'open' && r.expires && r.expires < stamp();
+  const remindDue = r => r.status === 'open' && !expired(r) && r.remindAt && !r.reminded && r.remindAt <= stamp();
+  const whenIL = iso => new Date(iso).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
   const CREDIT = { 1: 'רגיל', 8: 'תשלומים שווים', 6: 'קרדיט' };
   const KIND = { charge: 'חיוב', hold: 'תפיסת מסגרת (J5)', release: 'שחרור מסגרת', capture: 'חיוב מתוך מסגרת', refund: 'זיכוי', verify: 'אימות ושמירת כרטיס', session: 'עמוד תשלום' };
   // Sample exchange rates for the manual payment form (the real ones would come from the Bank of Israel).
   const RATES = { ILS: 1, USD: 3.65, EUR: 3.95 };
   const SYM = { ILS: '₪', USD: '$', EUR: '€' };
 
+  // Practice says "תרגול", never "מדומה".
+  const toast = (m, k) => U.toast(PR ? String(m).replace(/\((מדומה|דמו)\)/g, '(תרגול)') : m, k);
   const opt = (map, cur) => Object.entries(map).map(([k, v]) => `<option value="${k}" ${String(cur) === String(k) ? 'selected' : ''}>${U.esc(v)}</option>`).join('');
   const nums = (n, cur) => Array.from({ length: n }, (_, i) => `<option ${i + 1 === +cur ? 'selected' : ''}>${i + 1}</option>`).join('');
   const val = sel => { const el = root.querySelector(sel); return el ? (el.type === 'checkbox' ? el.checked : el.value) : ''; };
@@ -28,14 +37,28 @@ const Pay = (() => {
   }
   // An amount above what is left to pay needs a second, deliberate press.
   let overOk = null;
-  function overCheck(b, amt) {
+  function overCheck(b, amt, box) {
     const bal = Math.max(0, Store.totals(b).balance);
-    if (amt <= bal) return true;
+    if (amt <= bal) { if (box) box.innerHTML = ''; return true; }
     const k = b.id + '|' + amt;
-    if (overOk === k) { overOk = null; return true; }
+    if (overOk === k) { overOk = null; if (box) box.innerHTML = ''; return true; }
     overOk = k;
-    U.toast(`שימו לב: ${U.money(amt)} זה יותר מהיתרה בהזמנה (${U.money(bal)}). אם זה בכוונה, לחצו שוב על הכפתור`, 'err');
+    const t = `<b>שימו לב:</b> ${U.money(amt)} זה יותר מהיתרה בהזמנה (${U.money(bal)}). לא נרשם כלום. אם זה בכוונה, לחצו שוב על הכפתור.`;
+    if (box) { box.innerHTML = `<p class="msg err">${t}</p>`; box.scrollIntoView({ block: 'nearest' }); } else toast(t.replace(/<[^>]+>/g, ''), 'err');
     return false;
+  }
+  // Every dialog of this screen says plainly when it is practice.
+  const dialog = (title, body, btns) => App.dialog(PR ? `${title} · תרגול` : title, (PR ? '<p class="practice-tag">מצב תרגול: שום דבר לא נשמר ולא נשלח</p>' : '') + body, btns);
+  const confirmDlg = (title, text, label, fn) => dialog(title, `<p>${text}</p>`, [{ label, cls: 'danger', fn: async () => { await fn(); return true; } }]);
+  // Quick amounts: a deposit (the booking's %, or 30% when it has none), half and all of the balance.
+  function quick(b, target) {
+    const t = Store.totals(b), bal = Math.max(0, t.balance), out = [];
+    const pct = +b.depositPct > 0 ? +b.depositPct : 30;
+    const dep = +b.depositPct > 0 ? t.depositDue : Math.max(0, Math.round(t.total * pct / 100) - t.paid);
+    if (dep > 0 && dep < bal) out.push([dep, `מקדמה ${pct}% (${U.money(dep)})`]);
+    if (bal > 1) out.push([Math.round(bal / 2), `חצי מהיתרה (${U.money(Math.round(bal / 2))})`]);
+    if (bal > 0) out.push([bal, `כל היתרה (${U.money(bal)})`]);
+    return out.length ? `<div class="btns quick"><span class="muted">סכום מהיר:</span>${out.map(([v, l]) => `<button type="button" class="sm" data-amt="${v}" data-to="${target}">${l}</button>`).join('')}</div>` : '';
   }
   // After a payment: how much is left, said plainly.
   function leftText(b) {
@@ -45,10 +68,10 @@ const Pay = (() => {
   }
   function persist(text) {
     if (PR) {
-      const paid = /חיוב|תשלום|שילם|נרשם/.test(text || '');
+      const paid = /^(חיוב|נרשם תשלום|האורח שילם|התקבל תשלום|חויבו|בוצע החיוב|זיכוי|הוחזרו|בוטל רישום)/.test(text || '');
       if (text) B.log.push({ at: U.now(), text: text.replace(/\((מדומה|דמו)\)/g, '(תרגול)') });
       render();
-      if (paid) setTimeout(() => U.toast(`${text.replace(/\s*\((מדומה|דמו|תרגול)\)/g, '')}. ${leftText(B)}`, 'ok'), 50);
+      if (paid) setTimeout(() => toast(`${text.replace(/\s*\((מדומה|דמו|תרגול)\)/g, '')}. ${leftText(B)}`, 'ok'), 50);
       return;
     }
     if (text) B.log.push({ at: U.now(), text });
@@ -63,14 +86,42 @@ const Pay = (() => {
     if (PR && B && B.id === id) { render(); return; } // a refresh of the screen keeps the practice copy
     PR = null;
     B = Store.get(id); PANEL = window.PayPanel || null; window.PayPanel = null;
-    if (!B) { U.toast('ההזמנה לא נמצאה', 'err'); App.go('board'); return; }
-    fill(); render();
+    if (!B) { toast('ההזמנה לא נמצאה', 'err'); App.go('board'); return; }
+    fill();
+    if (PANEL === 'practice') { PANEL = null; if (Mock.off) return act('practice-on'); }
+    render();
+  }
+
+  // How much of a payment can still be returned or cancelled.
+  const refundable = (b, p) => p.amount > 0 && p.id ? p.amount + b.payments.filter(x => x.of === p.id).reduce((t, x) => t + x.amount, 0) : p.amount > 0 ? p.amount : 0;
+  function reqTable(list, isOpen) {
+    const st = r => expired(r) ? ['st-cancelled', 'פג תוקף'] : r.status === 'open' ? ['st-pending', 'פתוחה'] : r.status === 'paid' ? ['st-checkedin', r.kind === 'guarantee' ? 'הכרטיס נשמר' : 'שולמה'] : ['st-cancelled', 'בוטלה'];
+    return `<div class="scroll"><table class="ptab stack"><thead><tr><th>נשלחה</th><th>סוג</th><th>סכום</th><th>אל</th><th>סטטוס</th><th></th></tr></thead><tbody>
+      ${list.map(r => { const [c, t] = st(r); return `<tr><td>${U.esc(r.at)}</td><td>${r.kind === 'guarantee' ? 'אשראי לביטחון' : `תשלום${r.maxPayments > 1 ? `, עד ${r.maxPayments} תשלומים` : ''} · ${DOCS[r.doctype] || ''}`}</td><td>${r.kind === 'guarantee' ? '' : U.money(r.amount)}</td><td><bdi dir="ltr">${U.esc(r.to)}</bdi> · ${CH[r.channel] || ''}</td>
+        <td><span class="stp ${c}">${t}</span>${isOpen && r.expires ? `<small class="muted">בתוקף עד ${whenIL(r.expires)}</small>` : ''}${isOpen && r.remindAt ? `<small class="muted">${r.reminded ? 'נשלחה תזכורת' : remindDue(r) ? '<b class="bad">הגיע זמן תזכורת</b>' : `תזכורת ב-${whenIL(r.remindAt)}`}</small>` : ''}${r.termsAt ? '<small class="muted">אישר את התקנון</small>' : ''}</td>
+        <td class="btns">${isOpen ? `<button class="sm pri" data-req="done" data-id="${r.id}">${demoMode() ? (PR ? 'תרגול' : 'דמו') + ': לפתוח את מה שהאורח רואה' : `סימולציה: ${r.kind === 'guarantee' ? 'האורח הזין כרטיס' : 'האורח שילם'}`}</button><button class="sm" data-req="resend" data-id="${r.id}">${remindDue(r) ? 'שליחת תזכורת' : 'שליחה שוב'}</button><button class="sm ghost" data-req="cancel" data-id="${r.id}">ביטול</button>` : ''}</td></tr>`; }).join('')}
+    </tbody></table></div>`;
+  }
+  // Reminders that came due: sent by themselves in practice and demo (nothing really goes out).
+  // With real data nothing is sent automatically yet: the table says "הגיע זמן תזכורת" with a button.
+  let remTimer = null;
+  function autoRemind() {
+    clearTimeout(remTimer);
+    if (!B || !demoMode()) return;
+    const due = B.requests.filter(remindDue);
+    if (due.length) {
+      (async () => { for (const r of due) { r.reminded = 1; await reqAct('resend', r.id, true); } })();
+      return;
+    }
+    const next = B.requests.filter(r => r.status === 'open' && r.remindAt && !r.reminded).map(r => Date.parse(r.remindAt) - Date.now()).filter(x => x > 0).sort((x, y) => x - y)[0];
+    if (next && next < 36e5) remTimer = setTimeout(() => { if (root.isConnected && location.hash === '#pay-' + B.id) render(); }, next + 500);
   }
 
   function render() {
     const b = B, t = Store.totals(b), cs = Store.cards(b);
     const due = t.depositDue > 0 ? t.depositDue : Math.max(0, t.balance);
-    const openReq = b.requests.filter(r => r.status === 'open');
+    const openReq = b.requests.filter(r => r.status === 'open' && !expired(r)).reverse();
+    const closedReq = b.requests.filter(r => r.status !== 'open' || expired(r)).reverse();
     const pk = (k, label) => `<button data-panel="${k}" class="${PANEL === k ? 'on' : ''}" aria-pressed="${PANEL === k}">${label}</button>`;
     const P = {
       charge: `<section class="card"><h2>חיוב חד פעמי</h2>
@@ -78,11 +129,11 @@ const Pay = (() => {
             <label>סכום (₪)<input type="number" id="c-amt" value="${NEXT != null && PANEL === 'charge' ? NEXT : due}" min="1" inputmode="numeric"></label>
             <label>מספר תשלומים<select id="c-n">${nums(12, 1)}</select></label>
             <label>סוג עסקה<select id="c-type">${opt(CREDIT, 1)}</select></label>
-            <label>כרטיס<select id="c-card">${cs.map(c => `<option value="${c.id}">•••• ${U.esc(c.last4)} ${U.esc(c.holder || '')}</option>`).join('')}<option value="new">כרטיס חדש (הקלדת פרטי אשראי)</option></select></label>
+            <label class="wide">כרטיס<select id="c-card">${cs.map(c => `<option value="${c.id}">•••• ${U.esc(c.last4)} ${U.esc(c.holder || '')}</option>`).join('')}<option value="new">כרטיס חדש</option></select></label>
             <label>מסמך שיופק<select id="c-doc">${opt({ invrec: DOCS.invrec, receipt: DOCS.receipt }, 'invrec')}</select></label>
           </div>
-          <div class="btns quick"><span class="muted">סכום מהיר:</span>${t.depositDue > 0 ? `<button type="button" class="sm" data-amt="${t.depositDue}">המקדמה ${b.depositPct || ''}% (${U.money(t.depositDue)})</button>` : ''}${t.balance > 1 ? `<button type="button" class="sm" data-amt="${Math.round(t.balance / 2)}">חצי מהיתרה (${U.money(Math.round(t.balance / 2))})</button>` : ''}${t.balance > 0 ? `<button type="button" class="sm" data-amt="${t.balance}">כל היתרה (${U.money(t.balance)})</button>` : ''}</div>
-          ${demoMode() ? '<label class="chk"><input type="checkbox" id="c-save" checked> לשמור את הכרטיס החדש, כדי לחייב בו את היתרה אחר כך</label>' : ''}
+          ${quick(b, 'c-amt')}
+          ${demoMode() ? '<label class="chk"><input type="checkbox" id="c-save" checked><span>לשמור את הכרטיס החדש, כדי לחייב בו את היתרה אחר כך</span></label>' : ''}
           <div class="btns"><button class="pri" data-x="charge">חיוב</button></div>
           <div id="c-out"></div>
         </section>`,
@@ -107,9 +158,13 @@ const Pay = (() => {
             <label>מסמך שיופק אוטומטית<select id="r-doc">${opt({ invrec: DOCS.invrec, receipt: DOCS.receipt }, 'invrec')}</select></label>
             <label>המסמך על שם<input id="r-to" value="${U.esc(b.guest.name)}"></label>
             <label>ת״ז / ח״פ למסמך<input id="r-idno" value="${U.esc(b.guest.idNo || '')}"></label>
-            <label class="full">תיאור<input id="r-desc" value="${b.kind === 'stay' ? `לינה בצימרים שביט ${U.dm(b.from)}–${U.dm(b.to)}` : 'הזמנה בצימרים שביט'}"></label>
+            <label class="full">תיאור<input id="r-desc" value="${b.kind === 'stay' ? `לינה בצימרים שביט ${U.dm(b.from)} עד ${U.dm(b.to)}` : 'הזמנה בצימרים שביט'}"></label>
             <label>שליחה ב<select id="r-ch">${opt(CH, b.guest.phone ? 'whatsapp' : 'email')}</select></label>
+            <label>הלינק בתוקף<select id="r-exp">${opt(EXPIRY, b.kind === 'stay' && b.from > U.today() ? 'arrival' : '3')}</select></label>
+            <label>תזכורת אם לא שילם<select id="r-rem">${opt(PR ? Object.assign({ m1: 'אחרי דקה (לתרגול)' }, REMIND) : REMIND, PR ? 'm1' : '1')}</select></label>
           </div>
+          ${quick(b, 'r-amt')}
+          <div id="r-out"></div>
           <div class="btns"><button class="pri" data-x="request">שליחת בקשת התשלום</button></div>
         </section>`,
       guarantee: `<section class="card"><h2>בקשה לפרטי אשראי לביטחון</h2>
@@ -129,7 +184,7 @@ const Pay = (() => {
         <button data-x="practice-off">יציאה מהתרגול</button></div>` : ''}
       <div class="ph"><a href="#booking-${b.id}" class="back">→ לדף ההזמנה</a><h1>כרטיסי אשראי ותשלומים</h1>
         <p><b>${U.esc(b.guest.name)}</b> · ${b.unit ? 'יחידה ' + b.unit + ' · ' : ''}${U.dayLabel(b.from)} עד ${U.dayLabel(b.to)} · ${PR ? '' : `מסוף ${Store.state.settings.payProvider === 'icount' ? 'iCount' : 'Z-Credit'} · `}<span class="muted">${PR ? 'תרגול: שום דבר לא נשמר ולא נשלח' : Mock.off ? '' : 'הכל מדומה, שום חיוב לא יוצא'}</span>
-        ${!PR && Mock.off ? '<button class="ghost" data-x="practice-on">מצב תרגול: לנסות תשלומים בלי לשמור ובלי לשלוח</button>' : ''}</p></div>
+        </p>${!PR && Mock.off ? '<button class="practice-btn" data-x="practice-on">🧪 מצב תרגול: לנסות תשלומים בלי לשמור ובלי לשלוח</button>' : ''}</div>
       <div class="kpis paykpi">
         <div><small>סה״כ להזמנה</small><b>${U.money(t.total)}</b></div>
         <div><small>שולם</small><b class="ok">${U.money(t.paid)}</b></div>
@@ -156,18 +211,16 @@ const Pay = (() => {
         </tbody></table></div>` : '<p class="muted">אין כרטיסים שמורים. אפשר לשמור כרטיס ב״אימות ושמירת אשראי״ או לבקש מהאורח כרטיס לביטחון.</p>'}
       </section>
 
-      <section class="card"><h2>בקשות פתוחות</h2>
-        ${b.requests.length ? `<div class="scroll"><table class="ptab stack"><thead><tr><th>נשלחה</th><th>סוג</th><th>סכום</th><th>אל</th><th>ב</th><th>סטטוס</th><th></th></tr></thead><tbody>
-          ${b.requests.slice().reverse().map(r => `<tr><td>${U.esc(r.at)}</td><td>${r.kind === 'guarantee' ? 'אשראי לביטחון' : `תשלום${r.maxPayments > 1 ? `, עד ${r.maxPayments} תשלומים` : ''} · ${DOCS[r.doctype] || ''}`}</td><td>${r.kind === 'guarantee' ? '' : U.money(r.amount)}</td><td dir="ltr">${U.esc(r.to)}</td><td>${CH[r.channel] || ''}</td>
-            <td><span class="stp ${r.status === 'open' ? 'st-pending' : r.status === 'paid' ? 'st-checkedin' : 'st-cancelled'}">${{ open: 'פתוחה', paid: r.kind === 'guarantee' ? 'הכרטיס נשמר' : 'שולמה', cancelled: 'בוטלה' }[r.status]}</span></td>
-            <td class="btns">${r.status === 'open' ? `<button class="sm pri" data-req="done" data-id="${r.id}">${demoMode() ? 'דמו: לפתוח את מה שהאורח רואה' : `סימולציה: ${r.kind === 'guarantee' ? 'האורח הזין כרטיס' : 'האורח שילם'}`}</button><button class="sm" data-req="resend" data-id="${r.id}">שליחה שוב</button><button class="sm ghost" data-req="cancel" data-id="${r.id}">ביטול</button>` : ''}</td></tr>`).join('')}
-        </tbody></table></div>` : '<p class="muted">לא נשלחו בקשות.</p>'}
+      <section class="card"><h2>בקשות פתוחות${openReq.length ? ` <span class="cnt">${openReq.length}</span>` : ''}</h2>
+        ${openReq.length ? reqTable(openReq, true) : '<p class="muted">אין בקשות פתוחות.</p>'}
+        ${closedReq.length ? `<details class="closedreq"><summary>בקשות שנסגרו (${closedReq.length}): שולמו, בוטלו או פגו</summary>${reqTable(closedReq, false)}</details>` : ''}
       </section>
 
       <section class="card"><h2>תשלומים ומסמכים</h2>
-        ${b.payments.length ? `<div class="scroll"><table class="ptab stack"><thead><tr><th>תאריך</th><th>סכום</th><th>אמצעי</th><th>אסמכתא</th><th>מסמך</th></tr></thead><tbody>
-          ${b.payments.map((p, i) => { const inv = b.invoices.find(x => x.pay === i); return `<tr><td>${U.esc(p.at)}</td><td class="${p.amount < 0 ? 'bad' : ''}">${U.money(p.amount)}${p.currency && p.currency !== 'ILS' ? ` <small>(${SYM[p.currency]}${p.orig} × ${p.rate})</small>` : ''}${p.payments > 1 ? ` <small>${p.payments} תשלומים</small>` : ''}</td><td>${U.esc(p.method)}</td><td dir="ltr">${U.esc(p.ref || '')}</td>
-            <td>${inv ? (inv.practice ? `<button class="sm" data-x="pdoc" data-id="${inv.id}">${U.esc(DOCS[inv.doctype] || DOCS.invrec)} ${U.esc(inv.docnum)}</button>` : `${U.esc(DOCS[inv.doctype] || DOCS.invrec)} ${U.esc(inv.docnum)}`) : (Mock.off && !PR ? '' : `<button class="sm" data-doc="${i}">הפקת מסמך ב-iCount</button>`)}</td></tr>`; }).join('')}
+        ${b.payments.length ? `<div class="scroll"><table class="ptab stack"><thead><tr><th>תאריך</th><th>סכום</th><th>אמצעי</th><th>אסמכתא</th><th>מסמך</th><th></th></tr></thead><tbody>
+          ${b.payments.map((p, i) => { const inv = b.invoices.find(x => x.pay === i), orig = p.of && b.payments.find(x => x.id === p.of), left = refundable(b, p); return `<tr><td>${U.esc(p.at)}</td><td class="${p.amount < 0 ? 'bad' : ''}">${U.money(p.amount)}${p.currency && p.currency !== 'ILS' ? ` <small>(${SYM[p.currency]}${p.orig} × ${p.rate})</small>` : ''}${p.payments > 1 ? ` <small>${p.payments} תשלומים</small>` : ''}</td><td>${U.esc(p.method)}${orig ? ` <small>על התשלום מ-${U.esc(orig.at)}</small>` : ''}${p.note ? `<small class="muted">${U.esc(p.note)}</small>` : ''}</td><td dir="ltr">${U.esc(p.ref || '')}</td>
+            <td>${inv ? (inv.practice ? `<button class="sm" data-x="pdoc" data-id="${inv.id}">${U.esc(DOCS[inv.doctype] || DOCS.invrec)} ${U.esc(inv.docnum)}</button>` : `${U.esc(DOCS[inv.doctype] || DOCS.invrec)} ${U.esc(inv.docnum)}`) : (Mock.off && !PR ? '' : p.amount > 0 ? `<button class="sm" data-doc="${i}">הפקת מסמך ב-iCount</button>` : '')}</td>
+            <td>${p.amount > 0 && left > 0 ? `<button class="sm ghost" data-x="refund" data-i="${i}">ביטול / החזר</button>` : p.amount > 0 && left <= 0 ? '<small class="muted">הוחזר / בוטל</small>' : ''}</td></tr>`; }).join('')}
         </tbody></table></div>` : '<p class="muted">עוד לא נרשמו תשלומים.</p>'}
       </section>
 
@@ -183,6 +236,8 @@ const Pay = (() => {
 
       ${PR ? '' : IcountUI.section(b)}`;
     NEXT = null;
+    document.body.classList.toggle('practicing', !!PR);
+    autoRemind();
   }
 
   /* ---- actions ---- */
@@ -191,8 +246,8 @@ const Pay = (() => {
     const p = B.payments[i];
     if (PR) {
       const amount = Math.abs(p.amount), docnum = 'תרגול-' + (++PR.docs);
-      const inv = { id: U.uid('i'), pay: i, doctype, docnum, url: '', practice: true, amount, method: p.method, last4: p.last4 || '', payments: p.payments || 1, at: U.now(),
-        toName: o.toName || B.guest.name || '', idNo: o.idNo || B.guest.idNo || '', description: o.description || (B.kind === 'stay' ? `לינה בצימרים שביט ${U.dm(B.from)}–${U.dm(B.to)}${B.unit ? ` · יחידה ${B.unit}` : ''}` : 'הזמנה בצימרים שביט') };
+      const inv = { id: U.uid('i'), pay: i, doctype: p.amount < 0 ? 'refund' : doctype, docnum, url: '', practice: true, amount, method: p.method, last4: p.last4 || '', payments: p.payments || 1, at: U.now(), refDoc: o.refDoc || '',
+        toName: o.toName || B.guest.name || '', idNo: o.idNo || B.guest.idNo || '', description: o.description || (B.kind === 'stay' ? `לינה בצימרים שביט ${U.dm(B.from)} עד ${U.dm(B.to)}${B.unit ? ` · יחידה ${B.unit}` : ''}` : 'הזמנה בצימרים שביט') };
       B.invoices.push(inv);
       B.log.push({ at: U.now(), text: `"נשלח" ל-iCount והתקבלה ${DOCS[doctype]} ${docnum} (תרגול)` });
       return inv;
@@ -211,7 +266,7 @@ const Pay = (() => {
   const card = id => Store.cards(B).find(c => c.id === id);
 
   async function send(channel, to, text, template, subject) {
-    if (!to) { U.toast(channel === 'email' ? 'חסר אימייל' : 'חסר טלפון', 'err'); return false; }
+    if (!to) { toast(channel === 'email' ? 'חסר אימייל' : 'חסר טלפון', 'err'); return false; }
     if (channel === 'email') await M().email.send(to, subject || 'צימרים שביט', text, template);
     else await M()[channel === 'sms' ? 'sms' : 'whatsapp'].send(to, text, template);
     return true;
@@ -226,7 +281,7 @@ const Pay = (() => {
     if (btn) btn.disabled = true;
     let r;
     try { r = await Store.api('POST', '/api/pay/zcredit/charge', { bookingId: B.id, amount: amt, payments: n, creditType: type }); }
-    catch (e) { if (btn) btn.disabled = false; return U.toast(e.message, 'err'); }
+    catch (e) { if (btn) btn.disabled = false; return toast(e.message, 'err'); }
     if (btn) btn.disabled = false;
     out.innerHTML = `<div class="session">${r.test ? `<p class="msg err"><b>Z-Credit במצב ניסיון:</b> זה עמוד בדיקה של 1 ₪ ולא קשור להזמנה הזו. כאן רואים את שדות האשראי. חיוב אמיתי של ${U.money(amt)} ייפתח רק אחרי שתאשרו מעבר למצב אמיתי.</p>` : `<p>הזינו את פרטי האשראי בעמוד המאובטח של Z-Credit: ${U.money(amt)}${n > 1 ? ` ב-${n} תשלומים` : ''}.</p>`}
       <iframe class="zcframe" src="${U.esc(r.url)}" title="עמוד תשלום מאובטח של Z-Credit" allow="payment"></iframe>
@@ -242,7 +297,7 @@ const Pay = (() => {
       if (s.test) { out.innerHTML = '<p class="msg ok">בדיקת 1 ₪ עברה ואושרה ע"י Z-Credit. את ה-1 ₪ מבטלים בממשק של Z-Credit.</p>'; return; }
       try { await Store.pull(); } catch (e) { /* the next refresh brings it */ }
       if (B && B.id === id) { B = Store.get(id); fill(); render(); }
-      U.toast(`התשלום של ${U.money(amt)} התקבל ונרשם`, 'ok');
+      toast(`התשלום של ${U.money(amt)} התקבל ונרשם`, 'ok');
     }, 4000);
   }
 
@@ -262,26 +317,51 @@ const Pay = (() => {
     tech: { label: 'אין תשובה (תקלה)', num: '4000000000000119', code: '', title: 'לא התקבלה תשובה מחברת האשראי', msg: 'החיבור נפל באמצע. לא ידוע אם החיוב עבר.', todo: 'לא לחייב שוב מיד! קודם בודקים ברשימת העסקאות של חברת הסליקה אם החיוב עבר, ורק אם לא, מנסים שוב. כך לא מחייבים פעמיים.' },
   };
   const FAILTXT = k => SCN[k] ? SCN[k].title : 'נכשל';
-  function demoCard({ title, amount, payments = 1, hold = false, holder = '', onFail = null }) {
+  // Texts of the guest's payment page, in the guest's language.
+  const GT = {
+    he: { dir: 'rtl', pay: 'תשלום להזמנה', hold: 'כרטיס אשראי לביטחון', stay: 'פרטי ההזמנה', unit: 'יחידה', nights: 'לילות', guest: 'אורח', num: 'מספר כרטיס', exp: 'תוקף', cvv: 'CVV', id: 'ת״ז בעל הכרטיס', name: 'שם בעל הכרטיס', terms: 'קראתי ואני מסכים/ה לתקנון', readTerms: 'התקנון', mustTerms: 'צריך לאשר את התקנון', payBtn: a => `תשלום ${a}`, saveBtn: 'שמירת הכרטיס', secure: 'התשלום מאובטח. פרטי הכרטיס נשמרים אצל חברת הסליקה בלבד, לא אצלנו.',
+      holdWhy: 'הכרטיס <b>לא מחויב עכשיו</b>. הוא נשמר אצל חברת הסליקה כביטחון להזמנה, ויחויב רק לפי התקנון: ביטול מאוחר, אי הגעה או נזק ליחידה. לפני כל חיוב כזה נעדכן אותך. אחרי העזיבה הביטחון מתבטל.', payments: n => `${n} תשלומים`, badNum: 'מספר הכרטיס צריך להיות 13 עד 19 ספרות', badExp: 'תוקף לא תקין או שפג', badCvv: 'CVV צריך להיות 3 ספרות' },
+    en: { dir: 'ltr', pay: 'Booking payment', hold: 'Credit card guarantee', stay: 'Your booking', unit: 'Unit', nights: 'nights', guest: 'Guest', num: 'Card number', exp: 'Expiry', cvv: 'CVV', id: 'Card holder ID / passport', name: 'Card holder name', terms: 'I have read and agree to the terms', readTerms: 'Terms', mustTerms: 'Please accept the terms', payBtn: a => `Pay ${a}`, saveBtn: 'Save card', secure: 'Secure payment. Card details are kept by the payment company only, not by us.',
+      holdWhy: 'Your card <b>is not charged now</b>. It is kept by the payment company as a guarantee for the booking, and is charged only as the terms say: late cancellation, no-show or damage. We will tell you before any such charge. The guarantee ends after check-out.', payments: n => `${n} payments`, badNum: 'Card number must be 13 to 19 digits', badExp: 'Invalid or expired date', badCvv: 'CVV must be 3 digits' },
+  };
+  function guestHead(g, L, lang, amount, payments, hold) {
+    const b = g.b, biz = ShavitCore.business(Store.state.settings), nn = b.kind === 'stay' ? U.diff(b.from, b.to) : 0;
+    const dm = d => U.dm(d);
+    return `<div class="gview" dir="${L.dir}">
+      <div class="gbar"><b>${U.esc(lang === 'he' ? biz.name : biz.nameEn)}</b><span class="glang">${['he', 'en'].map(k => `<button type="button" class="sm ${k === lang ? 'on' : 'ghost'}" data-lang="${k}">${k === 'he' ? 'עברית' : 'English'}</button>`).join('')}</span></div>
+      <h3>${hold ? L.hold : L.pay}</h3>
+      <p class="gstay"><b>${L.stay}:</b> <bdi>${U.esc(b.guest.name)}</bdi> · <bdi dir="ltr">${dm(b.from)} – ${dm(b.to)}</bdi>${nn ? ` (${nn} ${L.nights})` : ''}${b.unit ? ` · ${L.unit} ${b.unit}` : ''}</p>
+      ${hold ? `<p class="msg ok">${L.holdWhy}</p>` : `<p class="amt">${U.money(amount)}${payments > 1 ? ` · ${L.payments(payments)}` : ''}</p>`}
+      <p class="muted">🔒 ${L.secure}</p></div>`;
+  }
+  function demoCard({ title, amount, payments = 1, hold = false, holder = '', onFail = null, guest = null }) {
     return new Promise(resolve => {
-      let done = false;
-      const dl = App.dialog(title, `<p class="msg warn"><b>${PR ? 'תרגול' : 'דמו'}.</b> אל תקלידו כרטיס אמיתי. שום פרט לא יוצא מהדפדפן ושום דבר לא נשלח לחברת האשראי. כל מספר של 13 עד 19 ספרות עובר.</p>
+      let done = false, lang = guest ? (guest.b.lang === 'he' || !guest.b.lang ? 'he' : 'en') : 'he';
+      const L = () => GT[lang];
+      const terms = () => ShavitCore.termsFor(guest.b, lang);
+      const body = () => `<p class="msg warn"><b>${PR ? 'תרגול' : 'דמו'}.</b> אל תקלידו כרטיס אמיתי. שום פרט לא יוצא מהדפדפן ושום דבר לא נשלח לחברת האשראי. כל מספר של 13 עד 19 ספרות עובר.</p>
         <p class="muted">מילוי כרטיס לניסיון לפי מה שרוצים לראות:</p>
         <div class="btns scn">${Object.entries(SCN).map(([k, v]) => `<button type="button" class="${k === 'ok' ? 'pri' : 'ghost'}" data-fill="${k}">${v.label}</button>`).join('')}</div>
-        ${amount ? `<p class="amt">${U.money(amount)}${payments > 1 ? ` · ${payments} תשלומים` : ''}</p>` : `<p class="muted">${hold ? 'הכרטיס נשמר לביטחון, בלי חיוב.' : 'בדיקת הכרטיס ושמירה, בלי חיוב.'}</p>`}
-        <div class="fgrid cardform">
-          <label class="full">מספר כרטיס<input id="dc-num" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="0000 0000 0000 0000"></label>
-          <label>תוקף<input id="dc-exp" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="MM/YY"></label>
-          <label>CVV<input id="dc-cvv" dir="ltr" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="123"></label>
-          <label>ת״ז בעל הכרטיס<input id="dc-id" dir="ltr" inputmode="numeric" autocomplete="off"></label>
-          <label>שם בעל הכרטיס<input id="dc-name" value="${U.esc(holder)}"></label>
-        </div><div id="dc-out"></div>`, [{ label: amount ? `תשלום ${U.money(amount)}` : 'שמירת הכרטיס', cls: 'pri', fn: async () => {
+        ${guest ? guestHead(guest, L(), lang, amount, payments, hold) : amount ? `<p class="amt">${U.money(amount)}${payments > 1 ? ` · ${payments} תשלומים` : ''}</p>` : `<p class="muted">${hold ? 'הכרטיס נשמר לביטחון, בלי חיוב.' : 'בדיקת הכרטיס ושמירה, בלי חיוב.'}</p>`}
+        <div class="fgrid cardform" dir="${guest ? L().dir : 'rtl'}">
+          <label class="full">${L().num}<input id="dc-num" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="0000 0000 0000 0000"></label>
+          <label>${L().exp}<input id="dc-exp" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="MM/YY"></label>
+          <label>${L().cvv}<input id="dc-cvv" dir="ltr" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="123"></label>
+          <label>${L().id}<input id="dc-id" dir="ltr" inputmode="numeric" autocomplete="off"></label>
+          <label>${L().name}<input id="dc-name" value="${U.esc(holder)}"></label>
+        </div>
+        ${guest ? `<div dir="${L().dir}"><details class="gterms"><summary>${L().readTerms}</summary><pre>${U.esc(terms())}</pre></details>
+          <label class="chk"><input type="checkbox" id="dc-terms"> ${L().terms}</label></div>` : ''}
+        <div id="dc-out"></div>`;
+      const btnLabel = () => amount ? (guest ? L().payBtn(U.money(amount)) : `תשלום ${U.money(amount)}`) : (guest ? L().saveBtn : 'שמירת הכרטיס');
+      const dl = dialog(title, body(), [{ label: btnLabel(), cls: 'pri', fn: async () => {
           const q = s => dl.querySelector(s).value.trim(), num = q('#dc-num').replace(/\D/g, ''), exp = q('#dc-exp').replace(/\D/g, ''), out = dl.querySelector('#dc-out');
           const err = t => { out.innerHTML = `<p class="msg err">${t}</p>`; return false; };
-          if (num.length < 13 || num.length > 19) return err('מספר הכרטיס צריך להיות 13 עד 19 ספרות. אפשר ללחוץ ״מילוי כרטיס לניסיון שעובר״.');
+          if (num.length < 13 || num.length > 19) return err(guest ? L().badNum : 'מספר הכרטיס צריך להיות 13 עד 19 ספרות. אפשר ללחוץ על אחד מכפתורי המילוי למעלה.');
           const mm = +exp.slice(0, 2), yy = +exp.slice(2, 4);
-          if (exp.length !== 4 || mm < 1 || mm > 12 || 2000 + yy < new Date().getFullYear() || (2000 + yy === new Date().getFullYear() && mm < new Date().getMonth() + 1)) return err('תוקף לא תקין או שפג');
-          if (!/^\d{3,4}$/.test(q('#dc-cvv'))) return err('CVV צריך להיות 3 ספרות');
+          if (exp.length !== 4 || mm < 1 || mm > 12 || 2000 + yy < new Date().getFullYear() || (2000 + yy === new Date().getFullYear() && mm < new Date().getMonth() + 1)) return err(guest ? L().badExp : 'תוקף לא תקין או שפג');
+          if (!/^\d{3,4}$/.test(q('#dc-cvv'))) return err(guest ? L().badCvv : 'CVV צריך להיות 3 ספרות');
+          if (guest && !dl.querySelector('#dc-terms').checked) return err(L().mustTerms);
           await new Promise(r => setTimeout(r, 700));
           const sc = Object.keys(SCN).find(k => SCN[k].num === num);
           if (sc && sc !== 'ok') {
@@ -291,11 +371,18 @@ const Pay = (() => {
             return false;
           }
           done = true;
-          resolve({ last4: num.slice(-4), exp: exp, holder: q('#dc-name'), idNo: q('#dc-id'), brand: num[0] === '4' ? 'Visa' : num[0] === '5' ? 'Mastercard' : 'כרטיס' });
+          resolve({ last4: num.slice(-4), exp: exp, holder: q('#dc-name'), idNo: q('#dc-id'), brand: num[0] === '4' ? 'Visa' : num[0] === '5' ? 'Mastercard' : 'כרטיס', lang, terms: guest ? U.now() : '' });
           return true;
         } }]);
       dl.addEventListener('close', () => { if (!done) resolve(null); });
       dl.addEventListener('click', e => {
+        const lg = e.target.closest('[data-lang]');
+        if (lg) { // keep what was typed, redraw in the other language
+          const keep = ['#dc-num', '#dc-exp', '#dc-cvv', '#dc-id', '#dc-name'].map(s => dl.querySelector(s).value), ok = dl.querySelector('#dc-terms').checked;
+          lang = lg.dataset.lang; dl.querySelector('.dbody').innerHTML = (PR ? '<p class="practice-tag">מצב תרגול: שום דבר לא נשמר ולא נשלח</p>' : '') + body();
+          ['#dc-num', '#dc-exp', '#dc-cvv', '#dc-id', '#dc-name'].forEach((s, i) => { dl.querySelector(s).value = keep[i]; });
+          dl.querySelector('#dc-terms').checked = ok; dl.querySelector('footer [data-i="0"]').textContent = btnLabel(); return;
+        }
         const f = e.target.closest('[data-fill]'); if (!f) return;
         const y = String(new Date().getFullYear() + 2).slice(2);
         dl.querySelector('#dc-num').value = SCN[f.dataset.fill].num.replace(/(\d{4})(?=\d)/g, '$1 ');
@@ -318,7 +405,7 @@ const Pay = (() => {
       if (saved) btns.push({ label: 'לחייב את היתרה בכרטיס השמור בתאריך…', fn: () => { scheduleDialog(saved, left); return true; } });
       btns.push({ label: 'היתרה תשולם בהגעה', fn: () => { b.balanceOnArrival = true; persist(`נקבע: היתרה ${U.money(left)} תשולם בהגעה`); return true; } });
     }
-    App.dialog('החיוב עבר', `<p class="msg ok big">חויבו ${U.money(amount)}${n > 1 ? ` ב-${n} תשלומים` : ''} בכרטיס •••• ${U.esc(last4)}. אסמכתא <bdi dir="ltr">${U.esc(ref)}</bdi>.</p>
+    dialog('החיוב עבר', `<p class="msg ok big">חויבו ${U.money(amount)}${n > 1 ? ` ב-${n} תשלומים` : ''} בכרטיס •••• ${U.esc(last4)}. אסמכתא <bdi dir="ltr">${U.esc(ref)}</bdi>.</p>
       ${inv ? `<p>חזר מ-iCount: <b>${U.esc(DOCS[inv.doctype])} ${U.esc(inv.docnum)}</b>${inv.practice ? ' <button type="button" class="sm" data-pdoc="' + inv.id + '">לצפייה במסמך</button>' : ''}</p>` : '<p class="muted">לא הופק מסמך לתשלום הזה.</p>'}
       <div class="kpis paykpi"><div><small>סה״כ להזמנה</small><b>${U.money(t.total)}</b></div><div><small>שולם עד עכשיו</small><b class="ok">${U.money(t.paid)}</b></div><div><small>נשאר לשלם</small><b class="${left > 0 ? 'bad' : 'ok'}">${U.money(left)}</b></div></div>
       ${left > 0 ? `<p>${t.depositDue > 0 ? `<b>שימו לב:</b> עוד חסרים ${U.money(t.depositDue)} כדי להגיע למקדמה (${b.depositPct || 0}%).` : 'המקדמה שולמה.'} מה עושים עם היתרה?</p>` : '<p class="msg ok">ההזמנה שולמה במלואה.</p>'}`, btns)
@@ -327,42 +414,96 @@ const Pay = (() => {
   // A charge of the balance on a saved card on a chosen day (practice and demo only).
   function scheduleDialog(c, amount) {
     const tomorrow = U.add(U.today(), 1);
-    const dl = App.dialog('חיוב היתרה בתאריך', `<div class="fgrid"><label>סכום (₪)<input type="number" id="sc-amt" value="${amount}"></label>
+    const dl = dialog('חיוב היתרה בתאריך', `<div class="fgrid"><label>סכום (₪)<input type="number" id="sc-amt" value="${amount}"></label>
       <label>תאריך החיוב<input type="date" id="sc-date" value="${tomorrow}" min="${U.today()}"></label>
       <label>כרטיס<input value="•••• ${U.esc(c.last4)}" disabled></label></div>
       <p class="muted">ביום הזה יופיע חיוב מתוזמן ברשימה, עם כפתור לביצוע.</p>`, [{ label: 'קביעת החיוב', cls: 'pri', fn: () => {
         const amt = +dl.querySelector('#sc-amt').value, at = dl.querySelector('#sc-date').value;
-        if (!(amt > 0) || !at) { U.toast('צריך סכום ותאריך', 'err'); return false; }
+        if (!(amt > 0) || !at) { toast('צריך סכום ותאריך', 'err'); return false; }
         (B.scheduled ||= []).push({ id: U.uid('s'), date: at, amount: amt, cardId: c.id, last4: c.last4, status: 'open' });
         persist(`נקבע חיוב יתרה ${U.money(amt)} בכרטיס ${c.last4} ב-${U.dm(at)}`); return true;
       } }]);
   }
 
-  // What came back from iCount, as the guest and the accountant would see it (practice only).
-  function docView(inv) {
-    const exempt = !!B.vatExempt, vat = exempt ? 0 : Math.round(inv.amount * 18 / 118 * 100) / 100, m2 = n => '₪' + n.toLocaleString('he-IL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    App.dialog(`${DOCS[inv.doctype]} ${inv.docnum}`, `<div class="pdoc">
-      <p class="msg warn">מסמך תרגול. כך ייראה המסמך שיחזור מ-iCount, אבל הוא לא הופק באמת.</p>
-      <div class="pdoc-h"><div><b>צימרים שביט</b><br><small>מושב ארבל</small></div><div><b>${U.esc(DOCS[inv.doctype])}</b><br><small>מספר ${U.esc(inv.docnum)} · ${U.esc(inv.at)}</small></div></div>
-      <p>לכבוד: <b>${U.esc(inv.toName)}</b>${inv.idNo ? ` · ת״ז/ח״פ ${U.esc(inv.idNo)}` : ''}</p>
+  /* Cancel a payment recorded by mistake, or give money back to the guest. Always a new minus line
+     (the original stays, so the history is clear), with a credit note (חשבונית זיכוי) when the
+     payment had a document. Card refunds go through Z-Credit only in practice and demo for now. */
+  function refundDialog(i) {
+    const b = B, p = b.payments[i]; if (!p) return;
+    p.id ||= U.uid('p');
+    const left = refundable(b, p), inv = b.invoices.find(x => x.pay === i), real = Mock.off && !PR;
+    const card = /אשראי/.test(p.method) && p.last4;
+    const ways = Object.assign(card ? { card: real ? `לכרטיס •••• ${p.last4} (בוצע בממשק Z-Credit)` : `לכרטיס •••• ${p.last4}` } : {}, { 'מזומן': 'מזומן', 'העברה בנקאית': 'העברה בנקאית', 'ביט': 'ביט' });
+    const dl = dialog('ביטול או החזר של תשלום', `<p>התשלום: <b>${U.money(p.amount)}</b> ב${U.esc(p.method)} מ-${U.esc(p.at)}${inv ? ` · ${U.esc(DOCS[inv.doctype])} ${U.esc(inv.docnum)}` : ''}${left < p.amount ? ` · כבר הוחזרו ${U.money(p.amount - left)}` : ''}</p>
+      <div class="fgrid">
+        <label class="wide">מה קרה<select id="rf-kind"><option value="refund">מחזירים כסף לאורח (החזר / זיכוי)</option><option value="void">התשלום נרשם בטעות (לא התקבל כסף)</option></select></label>
+        <label>סכום (₪)<input type="number" id="rf-amt" value="${left}" max="${left}"></label>
+        <label id="rf-wayl">איך מחזירים<select id="rf-way">${opt(ways, card ? 'card' : p.method)}</select></label>
+        <label>מסמך<select id="rf-doc">${opt(inv || !real ? { refund: DOCS.refund, none: DOCS.none } : { none: DOCS.none }, inv ? 'refund' : 'none')}</select></label>
+        <label class="full">סיבה (נשמרת בהזמנה)<input id="rf-why" placeholder="למשל: ביטול לילה, נרשם פעמיים"></label>
+      </div>
+      ${inv ? '<p class="muted">על התשלום הזה הופק מסמך, ולכן לביטול או להחזר צריך חשבונית זיכוי. מסמך שהופק לא נמחק.</p>' : ''}
+      ${real ? '<p class="muted">בנתונים האמיתיים זה רק נרשם ביומן. אם מחזירים לכרטיס, את ההחזר עצמו עושים בממשק של Z-Credit. חשבונית זיכוי מפיקים בינתיים ב-iCount.</p>' : ''}
+      <div id="rf-out"></div>`, [{ label: 'ביצוע', cls: 'danger', fn: async () => {
+        const q = x => dl.querySelector(x).value, kind = q('#rf-kind'), amt = +q('#rf-amt'), out = dl.querySelector('#rf-out');
+        if (!(amt > 0) || amt > left) { out.innerHTML = `<p class="msg err">הסכום צריך להיות בין 1 ל-${U.money(left)}.</p>`; return false; }
+        const why = q('#rf-why').trim(), way = q('#rf-way');
+        let method = kind === 'void' ? 'ביטול רישום' : way === 'card' ? 'זיכוי אשראי' : `החזר ב${way}`, ref = '';
+        if (kind === 'refund' && way === 'card' && !real) {
+          const r = await M().zcredit.chargeToken({ last4: p.last4 }, amt, { kind: 'refund', refOrig: p.ref });
+          chargeLog('refund', amt, { last4: p.last4 }, r.ReferenceNumber); ref = 'ZC-' + r.ReferenceNumber;
+        }
+        const doc = q('#rf-doc');
+        b.payments.push({ id: U.uid('p'), at: U.now(), amount: -amt, method, ref, of: p.id, note: why, last4: way === 'card' ? p.last4 : '' });
+        const ni = await makeDoc(b.payments.length - 1, doc, { refDoc: inv ? inv.docnum : '', description: `זיכוי${why ? ': ' + why : ''}${inv ? ` (עבור ${DOCS[inv.doctype]} ${inv.docnum})` : ''}` });
+        persist(kind === 'void' ? `בוטל רישום תשלום ${U.money(amt)}${why ? ` (${why})` : ''}` : `הוחזרו ${U.money(amt)} לאורח ${way === 'card' ? 'לכרטיס ' + p.last4 : 'ב' + way}${ni ? ` והופקה ${DOCS.refund} ${ni.docnum}` : ''} (מדומה)`);
+        if (!PR) toast(kind === 'void' ? 'הרישום בוטל' : 'ההחזר נרשם', 'ok');
+        return true;
+      } }]);
+    const upd = () => { dl.querySelector('#rf-wayl').style.display = dl.querySelector('#rf-kind').value === 'void' ? 'none' : ''; };
+    dl.addEventListener('change', upd);
+  }
+
+  // The document as printed: business details on top, the customer, lines and VAT.
+  function docHtml(inv) {
+    const biz = ShavitCore.business(Store.state.settings), credit = inv.doctype === 'refund', sign = credit ? -1 : 1;
+    const exempt = !!B.vatExempt, vat = exempt ? 0 : Math.round(inv.amount * 18 / 118 * 100) / 100, m2 = n => '₪' + (sign * n).toLocaleString('he-IL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return `<div class="pdoc-h"><div><b>${U.esc(biz.name)}</b><br><small>עוסק מורשה ${U.esc(biz.osek)}<br>${U.esc(biz.address)}<br>טל׳ <bdi dir="ltr">${U.esc(biz.phone)}</bdi></small></div><div><b>${U.esc(DOCS[inv.doctype])}</b><br><small>מספר ${U.esc(inv.docnum)} · ${U.esc(inv.at)}${inv.refDoc ? `<br>עבור מסמך ${U.esc(inv.refDoc)}` : ''}</small></div></div>
+      <p>לכבוד: <b>${U.esc(inv.toName)}</b> · ${inv.idNo ? `ת״ז/ח״פ ${U.esc(inv.idNo)}` : '<span class="muted">בלי ת״ז/ח״פ</span>'}</p>
       <table class="ptab"><thead><tr><th>תיאור</th><th>סכום</th></tr></thead><tbody>
         <tr><td>${U.esc(inv.description)}</td><td>${m2(inv.amount)}</td></tr>
         <tr><td class="muted">לפני מע״מ</td><td class="muted">${m2(inv.amount - vat)}</td></tr>
         <tr><td class="muted">${exempt ? 'פטור ממע״מ (תייר)' : 'מע״מ 18%'}</td><td class="muted">${m2(vat)}</td></tr>
         <tr><td><b>סה״כ</b></td><td><b>${m2(inv.amount)}</b></td></tr></tbody></table>
-      ${inv.doctype === 'invoice' ? '' : `<p>התקבל: ${U.esc(inv.method)}${inv.last4 ? ` · כרטיס •••• ${U.esc(inv.last4)}` : ''}${inv.payments > 1 ? ` · ${inv.payments} תשלומים` : ''} · ${m2(inv.amount)}</p>`}</div>`);
+      ${inv.doctype === 'invoice' ? '' : `<p>${credit ? 'הוחזר' : 'התקבל'}: ${U.esc(inv.method)}${inv.last4 ? ` · כרטיס •••• ${U.esc(inv.last4)}` : ''}${inv.payments > 1 ? ` · ${inv.payments} תשלומים` : ''} · ${m2(inv.amount)}</p>`}`;
+  }
+  // What came back from iCount, as the guest and the accountant would see it (practice only).
+  function docView(inv) {
+    const b = B, ch = b.guest.phone ? 'whatsapp' : 'email', to = ch === 'email' ? b.guest.email : b.guest.phone;
+    dialog(`${DOCS[inv.doctype]} ${inv.docnum}`, `<div class="pdoc">
+      <p class="msg warn">מסמך תרגול. כך ייראה המסמך שיחזור מ-iCount, אבל הוא לא הופק באמת.</p>${docHtml(inv)}</div>`, [
+      { label: 'הדפסה', fn: () => {
+        const w = window.open('', '_blank'); if (!w) { toast('הדפדפן חסם חלון חדש', 'err'); return false; }
+        w.document.write(`<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>${U.esc(DOCS[inv.doctype])} ${U.esc(inv.docnum)}</title><style>body{font:15px/1.5 system-ui,Arial;max-width:720px;margin:24px auto;padding:0 16px}.pdoc-h{display:flex;justify-content:space-between;border-bottom:2px solid #333;padding-bottom:10px;margin-bottom:12px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:right}.muted{color:#666}.warn{border:1px dashed #c80;padding:6px;margin-bottom:12px}</style></head><body><p class="warn">מסמך תרגול, לא הופק באמת</p>${docHtml(inv)}<script>print()<\/script></body></html>`);
+        w.document.close(); return false;
+      } },
+      { label: `שליחה לאורח ב${CH[ch]}`, fn: async () => {
+        if (!(await send(ch, to, `שלום ${first()}, מצורפת ${DOCS[inv.doctype]} ${inv.docnum} מצימרים שביט.`, 'document', `${DOCS[inv.doctype]} · צימרים שביט`))) return false;
+        persist(`${DOCS[inv.doctype]} ${inv.docnum} ״נשלחה״ ל${b.guest.name} ב${CH[ch]} (מדומה)`); toast(`המסמך ״נשלח״ ב${CH[ch]}${PR ? ' (תרגול, לא יצא באמת)' : ' (מדומה)'}`, 'ok'); return true;
+      } }]);
   }
 
   async function act(x, btn) {
-    if (x === 'practice-on') { PR = { docs: 0 }; B = JSON.parse(JSON.stringify(B)); PANEL = null; render(); U.toast('מצב תרגול: שום דבר לא נשמר ולא נשלח', 'ok'); return; }
-    if (x === 'practice-off') { const id = B.id; PR = null; B = Store.get(id); PANEL = null; render(); U.toast('יצאת מהתרגול. ההזמנה חזרה למצבה האמיתי', 'ok'); return; }
+    if (x === 'practice-on') { PR = { docs: 0 }; B = JSON.parse(JSON.stringify(B)); PANEL = null; render(); toast('מצב תרגול: שום דבר לא נשמר ולא נשלח', 'ok'); return; }
+    if (x === 'practice-off') { const id = B.id; PR = null; B = Store.get(id); PANEL = null; render(); toast('יצאת מהתרגול. ההזמנה חזרה למצבה האמיתי', 'ok'); return; }
+    if (x === 'refund') { refundDialog(+btn.dataset.i); return; }
     if (x === 'pdoc') { const inv = B.invoices.find(v => v.id === btn.dataset.id); if (inv) docView(inv); return; }
     const b = B;
     if (x === 'charge') {
       const amt = +val('#c-amt'), n = +val('#c-n'), type = +val('#c-type'), cid = val('#c-card'), doc = val('#c-doc');
-      if (!(amt > 0)) return U.toast('סכום לא תקין', 'err');
-      if (n > 1 && type === 1) return U.toast('לתשלומים בוחרים ״תשלומים שווים״ או ״קרדיט״', 'err');
-      if (!overCheck(b, amt)) return;
+      if (!(amt > 0)) return toast('סכום לא תקין', 'err');
+      if (n > 1 && type === 1) return toast('לתשלומים בוחרים ״תשלומים שווים״ או ״קרדיט״', 'err');
+      if (!overCheck(b, amt, root.querySelector('#c-out'))) return;
       if (cid === 'new' && Store.remote && Mock.off && !PR) return securePage(amt, n, type, btn);
       if (cid === 'new' && demoMode()) {
         const keepCard = !!val('#c-save');
@@ -388,13 +529,13 @@ const Pay = (() => {
       chargeLog('charge', amt, c, r.ReferenceNumber, { payments: n });
       await addPayment({ amount: amt, method: 'אשראי', ref: 'ZC-' + r.ReferenceNumber, payments: n, last4: c.last4 }, doc);
       persist(`חיוב ${U.money(amt)} בכרטיס ${c.last4}${n > 1 ? ` ב-${n} תשלומים` : ''} (מדומה)`);
-      if (demoMode()) afterCharge({ amount: amt, last4: c.last4, ref: r.ReferenceNumber, n }); else U.toast('החיוב עבר (מדומה), המסמך הופק', 'ok');
+      if (demoMode()) afterCharge({ amount: amt, last4: c.last4, ref: r.ReferenceNumber, n }); else toast('החיוב עבר (מדומה), המסמך הופק', 'ok');
       return;
     }
     if (x === 'schrun' || x === 'schdel') {
       const sc = (b.scheduled || []).find(v => v.id === btn.dataset.id); if (!sc) return;
       if (x === 'schdel') { sc.status = 'cancelled'; persist(`בוטל החיוב המתוזמן ${U.money(sc.amount)}`); return; }
-      const c = card(sc.cardId); if (!c) return U.toast('הכרטיס השמור נמחק', 'err');
+      const c = card(sc.cardId); if (!c) return toast('הכרטיס השמור נמחק', 'err');
       const r = await M().zcredit.chargeToken(c, sc.amount, { holder: c.holder });
       chargeLog('charge', sc.amount, c, r.ReferenceNumber);
       await addPayment({ amount: sc.amount, method: 'אשראי', ref: 'ZC-' + r.ReferenceNumber, last4: c.last4 }, 'invrec');
@@ -407,57 +548,67 @@ const Pay = (() => {
       const r = await M().zcredit.callback(b, amt, false);
       chargeLog('charge', amt, { last4: r.CardNum }, r.ReferenceNumber, { payments: n });
       await addPayment({ amount: amt, method: 'אשראי', ref: 'ZC-' + r.ReferenceNumber, payments: n, last4: r.CardNum }, btn.dataset.doc);
-      persist(`התקבל תשלום ${U.money(amt)} בעמוד המאובטח (מדומה)`); U.toast('התשלום התקבל (מדומה)', 'ok'); return;
+      persist(`התקבל תשלום ${U.money(amt)} בעמוד המאובטח (מדומה)`); toast('התשלום התקבל (מדומה)', 'ok'); return;
     }
     if (x === 'sessfail') { root.querySelector('#c-out').innerHTML = '<p class="msg err">התשלום נכשל (סימולציה). לא חויב כלום.</p>'; return; }
     if (x === 'verify') {
-      const holder = val('#v-name').trim(); if (!holder) return U.toast('צריך שם בעל הכרטיס', 'err');
+      const holder = val('#v-name').trim(); if (!holder) return toast('צריך שם בעל הכרטיס', 'err');
       if (demoMode()) {
         const d = await demoCard({ title: 'אימות ושמירת אשראי', holder });
         if (!d) return;
         const c = { id: U.uid('c'), token: 'tok_demo_' + U.uid(''), last4: d.last4, exp: d.exp, holder: d.holder || holder, idNo: d.idNo || val('#v-id').trim(), brand: d.brand, at: U.now() };
         b.cards.push(c); chargeLog('verify', 0, c, '');
-        persist(`נבדק ונשמר כרטיס ${c.last4} (דמו)`); U.toast(`הכרטיס •••• ${c.last4} נשמר. עכשיו אפשר לחייב אותו מ״כרטיסים שמורים״`, 'ok'); return;
+        persist(`נבדק ונשמר כרטיס ${c.last4} (דמו)`); toast(`הכרטיס •••• ${c.last4} נשמר. עכשיו אפשר לחייב אותו מ״כרטיסים שמורים״`, 'ok'); return;
       }
       const r = await M().zcredit.verifyCard(holder);
       const c = { id: U.uid('c'), token: r.Token, last4: r.CardNum, exp: r.ExpDate_MMYY, holder, idNo: val('#v-id').trim(), brand: r.CardName, at: U.now() };
       b.cards.push(c); chargeLog('verify', 0, c, '');
-      persist(`נבדק ונשמר כרטיס ${c.last4} (מדומה)`); U.toast(`הכרטיס •••• ${c.last4} נשמר (מדומה)`, 'ok'); return;
+      persist(`נבדק ונשמר כרטיס ${c.last4} (מדומה)`); toast(`הכרטיס •••• ${c.last4} נשמר (מדומה)`, 'ok'); return;
     }
     if (x === 'request') {
       const req = { id: U.uid('r'), kind: 'pay', at: U.now(), name: val('#r-name'), amount: +val('#r-amt'), maxPayments: +val('#r-n'), creditType: +val('#r-type'), doctype: val('#r-doc'), toName: val('#r-to'), idNo: val('#r-idno'), description: val('#r-desc'), channel: val('#r-ch'), status: 'open' };
-      if (!(req.amount > 0)) return U.toast('סכום לא תקין', 'err');
-      if (!overCheck(b, req.amount)) return;
+      if (!(req.amount > 0)) return toast('סכום לא תקין', 'err');
+      if (!overCheck(b, req.amount, root.querySelector('#r-out'))) return;
+      const ex = val('#r-exp'), rm = val('#r-rem');
+      if (ex === 'arrival' && b.from) req.expires = new Date(b.from + 'T23:59:00+02:00').toISOString();
+      else if (ex !== 'none') req.expires = new Date(Date.now() + ex * 864e5).toISOString();
+      if (rm === 'm1') req.remindAt = new Date(Date.now() + 60e3).toISOString();
+      else if (+rm > 0) req.remindAt = new Date(Date.now() + rm * 864e5).toISOString();
+      req.sentAt = stamp();
       req.to = req.channel === 'email' ? val('#r-email') : val('#r-phone');
       const link = Store.payUrl(b, 'deposit') + '&r=' + req.id;
       const ok = await send(req.channel, req.to, `שלום ${first()}, בקשת תשלום מצימרים שביט: ${U.money(req.amount)}${req.maxPayments > 1 ? ` (אפשר עד ${req.maxPayments} תשלומים)` : ''}. ${req.description}. לתשלום מאובטח: ${link}`, 'payment_request', 'בקשת תשלום · צימרים שביט');
       if (!ok) return;
       b.requests.push(req);
-      persist(`נשלחה בקשת תשלום ${U.money(req.amount)} ב${CH[req.channel]} (מדומה)`); U.toast(`בקשת התשלום ״נשלחה״ ב${CH[req.channel]} (מדומה)`, 'ok'); return;
+      persist(`נשלחה בקשת תשלום ${U.money(req.amount)} ב${CH[req.channel]} (מדומה)`); toast(`בקשת התשלום ״נשלחה״ ב${CH[req.channel]} (מדומה)`, 'ok'); return;
     }
     if (x === 'guarantee') {
       const ch = val('#g-ch'), to = ch === 'email' ? val('#g-email') : val('#g-phone');
-      const ok = await send(ch, to, `שלום ${first()}, כדי להשלים את ההזמנה בצימרים שביט (${U.dm(b.from)}–${U.dm(b.to)}) נבקש פרטי כרטיס אשראי לביטחון. לא יבוצע חיוב. להזנה מאובטחת: ${Store.payUrl(b, 'guarantee')}`, 'card_guarantee_request', 'כרטיס אשראי לביטחון · צימרים שביט');
+      const ok = await send(ch, to, `שלום ${first()}, כדי להשלים את ההזמנה בצימרים שביט (${U.dm(b.from)} עד ${U.dm(b.to)}) נבקש פרטי כרטיס אשראי לביטחון. לא יבוצע חיוב. להזנה מאובטחת: ${Store.payUrl(b, 'guarantee')}`, 'card_guarantee_request', 'כרטיס אשראי לביטחון · צימרים שביט');
       if (!ok) return;
       b.requests.push({ id: U.uid('r'), kind: 'guarantee', at: U.now(), name: val('#g-name'), to, channel: ch, status: 'open' });
       b.cardRequest = { at: U.now() };
-      persist(`נשלחה בקשת אשראי לביטחון ב${CH[ch]} (מדומה)`); U.toast('הבקשה ״נשלחה״ (מדומה)', 'ok'); return;
+      persist(`נשלחה בקשת אשראי לביטחון ב${CH[ch]} (מדומה)`); toast('הבקשה ״נשלחה״ (מדומה)', 'ok'); return;
     }
     if (x === 'manual') return manualDialog(b, text => persist(text));
   }
 
-  async function reqAct(a, id) {
+  async function reqAct(a, id, auto = false) {
     const b = B, r = b.requests.find(x => x.id === id); if (!r) return;
-    if (a === 'cancel') { r.status = 'cancelled'; persist('בקשה בוטלה'); return; }
+    if (a === 'cancel') {
+      confirmDlg('לבטל את הבקשה?', `הלינק ששלחתם ל${U.esc(r.name || 'אורח')} יפסיק לעבוד${r.kind === 'guarantee' ? '' : ` והאורח לא יוכל לשלם בו ${U.money(r.amount)}`}. אפשר לשלוח בקשה חדשה אחר כך.`, 'ביטול הבקשה', () => { r.status = 'cancelled'; r.closedAt = U.now(); persist('בקשה בוטלה'); toast('הבקשה בוטלה', 'ok'); });
+      return;
+    }
     if (a === 'resend') {
       const text = r.kind === 'guarantee' ? `תזכורת: נשמח לפרטי אשראי לביטחון להזמנה בצימרים שביט: ${Store.payUrl(b, 'guarantee')}` : `תזכורת: בקשת תשלום ${U.money(r.amount)} מצימרים שביט: ${Store.payUrl(b, 'deposit')}&r=${r.id}`;
-      if (await send(r.channel, r.to, text, 'request_reminder', 'תזכורת · צימרים שביט')) { r.at = U.now(); persist(`הבקשה נשלחה שוב ב${CH[r.channel]} (מדומה)`); U.toast('נשלח שוב (מדומה)', 'ok'); }
+      if (await send(r.channel, r.to, text, 'request_reminder', 'תזכורת · צימרים שביט')) { r.at = U.now(); r.reminded = (r.reminded || 0) + 1; persist(auto ? `נשלחה תזכורת אוטומטית ל${r.name || 'אורח'} ב${CH[r.channel]} (מדומה)` : `הבקשה נשלחה שוב ב${CH[r.channel]} (מדומה)`); toast(auto ? `${r.name || 'האורח'} לא שילם עדיין, אז ״נשלחה״ לו תזכורת אוטומטית` : 'נשלח שוב (מדומה)', 'ok'); }
       return;
     }
     if (a === 'done') {
       // Demo: what the guest does behind the link, with the card fields.
-      const d = demoMode() ? await demoCard(r.kind === 'guarantee' ? { title: 'מה שהאורח רואה: כרטיס לביטחון', hold: true, holder: r.name } : { title: 'מה שהאורח רואה: תשלום', amount: r.amount, payments: r.maxPayments > 1 ? Math.min(r.maxPayments, 3) : 1, holder: r.name }) : {};
+      const d = demoMode() ? await demoCard(r.kind === 'guarantee' ? { title: 'מה שהאורח רואה: כרטיס לביטחון', hold: true, holder: r.name, guest: { b } } : { title: 'מה שהאורח רואה: תשלום', amount: r.amount, payments: r.maxPayments > 1 ? Math.min(r.maxPayments, 3) : 1, holder: r.name, guest: { b } }) : {};
       if (!d) return;
+      if (d.terms) r.termsAt = d.terms;
       if (r.kind === 'guarantee') {
         const res = await M().zcredit.callback(b, 1, true);
         if (d.last4) Object.assign(res, { CardNum: d.last4, ExpDate_MMYY: d.exp });
@@ -471,7 +622,7 @@ const Pay = (() => {
       chargeLog('charge', r.amount, { last4: res.CardNum }, res.ReferenceNumber, { payments: n });
       await addPayment({ amount: r.amount, method: 'אשראי', ref: 'ZC-' + res.ReferenceNumber, payments: n, last4: res.CardNum }, r.doctype, { toName: r.toName, idNo: r.idNo, description: r.description });
       r.status = 'paid';
-      persist(`האורח שילם ${U.money(r.amount)} דרך בקשת התשלום (מדומה)`); U.toast('התשלום התקבל והמסמך הופק (מדומה)', 'ok');
+      persist(`האורח שילם ${U.money(r.amount)} דרך בקשת התשלום (מדומה)`); toast('התשלום התקבל והמסמך הופק (מדומה)', 'ok');
     }
   }
 
@@ -481,14 +632,14 @@ const Pay = (() => {
     const t = Store.totals(b);
     const charged = b.charges.filter(x => (x.kind === 'charge' || x.kind === 'capture') && x.last4 === c.last4);
     const title = { charge: `חיוב כרטיס •••• ${c.last4}`, hold: `תפיסת מסגרת בכרטיס •••• ${c.last4}`, refund: `זיכוי לכרטיס •••• ${c.last4}` }[a];
-    const dl = App.dialog(title, `<div class="fgrid">
+    const dl = dialog(title, `<div class="fgrid">
         <label>סכום (₪)<input type="number" id="d-amt" value="${a === 'refund' ? (charged.at(-1) ? charged.at(-1).amount : 0) : a === 'hold' ? 500 : Math.max(0, t.balance)}"></label>
         ${a === 'charge' ? `<label>מספר תשלומים<select id="d-n">${nums(12, 1)}</select></label><label>מסמך<select id="d-doc">${opt({ invrec: DOCS.invrec, receipt: DOCS.receipt }, 'invrec')}</select></label>` : ''}
         ${a === 'refund' ? `<label>על חיוב<select id="d-ref">${charged.map(x => `<option value="${U.esc(x.ref)}">${U.esc(x.at)} · ${U.money(x.amount)}</option>`).join('') || '<option value="">אין חיוב קודם בכרטיס הזה</option>'}</select></label><label>מסמך<select id="d-doc">${opt({ refund: DOCS.refund, none: DOCS.none }, 'refund')}</select></label>` : ''}
       </div>${a === 'hold' ? '<p class="muted">תפיסת מסגרת (J5) שומרת את הסכום בכרטיס בלי לחייב. אחר כך אפשר לחייב ממנה או לשחרר.</p>' : ''}`,
     [{ label: { charge: 'חיוב', hold: 'תפיסת מסגרת', refund: 'זיכוי' }[a], cls: a === 'refund' ? 'danger' : 'pri', fn: async () => {
       const amt = +dl.querySelector('#d-amt').value;
-      if (!(amt > 0)) { U.toast('סכום לא תקין', 'err'); return false; }
+      if (!(amt > 0)) { toast('סכום לא תקין', 'err'); return false; }
       if (a === 'charge') {
         if (!overCheck(b, amt)) return false;
         const n = +dl.querySelector('#d-n').value;
@@ -503,13 +654,13 @@ const Pay = (() => {
       } else {
         const ref = dl.querySelector('#d-ref').value;
         const max = charged.reduce((s, x) => s + x.amount, 0) - b.charges.filter(x => x.kind === 'refund' && x.last4 === c.last4).reduce((s, x) => s + x.amount, 0);
-        if (amt > max) { U.toast(`אפשר לזכות עד ${U.money(Math.max(0, max))} בכרטיס הזה`, 'err'); return false; }
+        if (amt > max) { toast(`אפשר לזכות עד ${U.money(Math.max(0, max))} בכרטיס הזה`, 'err'); return false; }
         const r = await M().zcredit.chargeToken(c, amt, { kind: 'refund', refOrig: ref, holder: c.holder });
         chargeLog('refund', amt, c, r.ReferenceNumber);
         await addPayment({ amount: -amt, method: 'זיכוי אשראי', ref: 'ZC-' + r.ReferenceNumber, last4: c.last4 }, dl.querySelector('#d-doc').value);
         persist(`זיכוי ${U.money(amt)} לכרטיס ${c.last4} (מדומה)`);
       }
-      U.toast('בוצע (מדומה)', 'ok'); return true;
+      toast('בוצע (מדומה)', 'ok'); return true;
     } }]);
   }
 
@@ -527,29 +678,37 @@ const Pay = (() => {
   /* Manual payment: method, currency with exchange rate, and the document to issue. Used here and on the booking page. */
   function manualDialog(b, done) {
     const t = Store.totals(b);
-    const dl = App.dialog('רישום תשלום ידני', `<div class="fgrid">
+    const dl = dialog('רישום תשלום ידני', `<div class="fgrid">
       <label>סכום<input type="number" id="mp-amt" value="${t.depositDue || Math.max(0, t.balance)}"></label>
       <label>מטבע<select id="mp-cur">${opt({ ILS: '₪ שקל', USD: '$ דולר', EUR: '€ יורו' }, 'ILS')}</select></label>
       <label>שער<input type="number" step="0.01" id="mp-rate" value="1" disabled></label>
       <label>אמצעי תשלום<select id="mp-m"><option>מזומן</option><option>צ׳ק</option><option>העברה בנקאית</option><option>ביט</option><option>אשראי</option></select></label>
       <label>אסמכתא / מספר צ׳ק<input id="mp-ref"></label>
+      <label>תאריך התשלום<input type="date" id="mp-date" value="${U.today()}" max="${U.today()}"></label>
       <label>מסמך<select id="mp-doc">${opt({ invrec: DOCS.invrec, receipt: DOCS.receipt, none: DOCS.none }, 'invrec')}</select></label>
-      </div><p class="muted" id="mp-ils"></p><p class="muted">השערים לדוגמה. בחיבור האמיתי יילקח השער היציג של בנק ישראל.</p>`,
+      <label>המסמך על שם<input id="mp-to" value="${U.esc(b.guest.name || '')}"></label>
+      <label>ת״ז / ח״פ למסמך<input id="mp-idno" value="${U.esc(b.guest.idNo || '')}" inputmode="numeric"></label>
+      <label class="full">הערה (מי שילם, על מה)<input id="mp-note" placeholder="למשל: שילם האח, על ארוחת הבוקר"></label>
+      </div><p class="muted" id="mp-ils"></p><p class="muted">השערים לדוגמה. בחיבור האמיתי יילקח השער היציג של בנק ישראל.</p><div id="mp-out"></div>`,
     [{ label: 'רישום', cls: 'pri', fn: async () => {
       const orig = +dl.querySelector('#mp-amt').value, cur = dl.querySelector('#mp-cur').value, rate = +dl.querySelector('#mp-rate').value || 1;
-      if (!(orig > 0)) { U.toast('הסכום חייב להיות גדול מאפס. החזר כספי עושים ב״זיכוי״ במסך התשלומים, ואז יוצאת חשבונית זיכוי', 'err'); return false; }
+      if (!(orig > 0)) { toast('הסכום חייב להיות גדול מאפס. החזר כספי עושים ב״זיכוי״ במסך התשלומים, ואז יוצאת חשבונית זיכוי', 'err'); return false; }
       const amount = Math.round(orig * rate);
-      if (!overCheck(b, amount)) return false;
-      b.payments.push({ id: U.uid('p'), amount, at: U.now(), method: dl.querySelector('#mp-m').value, ref: dl.querySelector('#mp-ref').value, currency: cur, orig, rate });
+      if (!overCheck(b, amount, dl.querySelector('#mp-out'))) return false;
+      const day = dl.querySelector('#mp-date').value || U.today();
+      if (day > U.today()) { dl.querySelector('#mp-out').innerHTML = '<p class="msg err">תאריך התשלום לא יכול להיות בעתיד.</p>'; return false; }
+      const note = dl.querySelector('#mp-note').value.trim();
+      b.payments.push(Object.assign({ id: U.uid('p'), amount, at: day === U.today() ? U.now() : U.dmy(day), method: dl.querySelector('#mp-m').value, ref: dl.querySelector('#mp-ref').value, currency: cur, orig, rate }, note ? { note } : {}, day !== U.today() ? { day, recordedAt: U.now() } : {}));
       const doc = dl.querySelector('#mp-doc').value;
       const withDoc = doc !== 'none' && (!Mock.off || !!PR);
-      if (withDoc && PR && b === B) await makeDoc(b.payments.length - 1, doc);
+      const docO = { toName: dl.querySelector('#mp-to').value.trim(), idNo: dl.querySelector('#mp-idno').value.trim() };
+      if (withDoc && PR && b === B) await makeDoc(b.payments.length - 1, doc, docO);
       else if (withDoc && b.guest.name) {
         const p = b.payments.at(-1);
-        const r = await M().icount.createDoc(b, amount, p.method, { doctype: doc, currency: cur });
+        const r = await M().icount.createDoc(b, amount, p.method, Object.assign({ doctype: doc, currency: cur }, docO));
         (b.invoices ||= []).push({ id: U.uid('i'), pay: b.payments.length - 1, doctype: doc, docnum: r.docnum, url: r.doc_url });
       }
-      done(`נרשם תשלום ${U.money(amount)}${cur !== 'ILS' ? ` (${SYM[cur]}${orig} בשער ${rate})` : ''} ב${dl.querySelector('#mp-m').value}${withDoc ? ` והופקה ${DOCS[doc]} (מדומה)` : ''}`);
+      done(`נרשם תשלום ${U.money(amount)}${cur !== 'ILS' ? ` (${SYM[cur]}${orig} בשער ${rate})` : ''} ב${dl.querySelector('#mp-m').value}${day !== U.today() ? ` מתאריך ${U.dm(day)}` : ''}${note ? ` (${note})` : ''}${withDoc ? ` והופקה ${DOCS[doc]} (מדומה)` : ''}`);
       return true;
     } }]);
     const upd = () => {
@@ -562,20 +721,24 @@ const Pay = (() => {
 
   function mount(el) {
     root = el;
+    // Leaving the screen throws the practice copy away, as the banner promises.
+    window.addEventListener('hashchange', () => {
+      if (B && location.hash !== '#pay-' + B.id) { if (PR) { PR = null; B = Store.get(B.id) || B; } document.body.classList.remove('practicing'); }
+    });
     root.addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b || b.disabled) return;
       if (B && !PR) B = Store.get(B.id) || B; // fresh data may have replaced the state since the screen opened
       b.disabled = true;
       try {
         if (b.dataset.ic) await IcountUI.action(b.dataset.ic, root, B, render);
-        else if (b.dataset.amt && !b.dataset.x) { const f = root.querySelector('#c-amt'); if (f) f.value = b.dataset.amt; }
+        else if (b.dataset.amt && !b.dataset.x) { const f = root.querySelector('#' + (b.dataset.to || 'c-amt')); if (f) f.value = b.dataset.amt; }
         else if (b.dataset.panel) { PANEL = PANEL === b.dataset.panel ? null : b.dataset.panel; render(); const pn = root.querySelector('#paypanel'); if (pn) pn.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
         else if (b.dataset.x) await act(b.dataset.x, b);
         else if (b.dataset.req) await reqAct(b.dataset.req, b.dataset.id);
         else if (b.dataset.card) cardAct(b.dataset.card, b.dataset.id);
         else if (b.dataset.hold) await holdAct(b.dataset.hold, b.dataset.id);
         else if (b.dataset.doc) { await makeDoc(+b.dataset.doc, 'invrec'); persist(); }
-      } catch (err) { U.toast(err.message, 'err'); }
+      } catch (err) { toast(err.message, 'err'); }
       if (b.isConnected) b.disabled = false;
     });
   }
