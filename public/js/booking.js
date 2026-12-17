@@ -171,12 +171,14 @@ const Booking = (() => {
           </section>
 
           <section class="card"><h2>6. כרטיס אשראי ותשלום</h2>
-            <div class="fgrid">
-              <label>מסוף סליקה<select id="pay-prov">${opt({ zcredit: 'Z-Credit', icount: 'מסוף iCount' }, Store.state.settings.payProvider)}</select></label>
-            </div>
             <div id="card-box"></div>
-            <div class="iclist"><h3 class="ich">iCount (חיבור דמה)</h3>${IcountUI.lists(b)}</div>
             <div id="pay-box"></div>
+            <details class="payx"><summary>מסוף סליקה ומסמכי iCount</summary>
+              <div class="fgrid">
+                <label>מסוף סליקה<select id="pay-prov">${opt({ zcredit: 'Z-Credit', icount: 'מסוף iCount' }, Store.state.settings.payProvider)}</select></label>
+              </div>
+              <div class="iclist"><h3 class="ich">iCount (חיבור דמה)</h3>${IcountUI.lists(b)}</div>
+            </details>
           </section>
 
           <section class="card"><h2>7. הערות ללקוח</h2>
@@ -361,7 +363,16 @@ const Booking = (() => {
     const b = F, box = root.querySelector('#card-box'); if (!box) return;
     const cs = Store.cards(b);
     box.innerHTML = `<div class="cards">${cs.length ? cs.map(c => `<div class="ccard"><b>${U.esc(c.brand || 'כרטיס')} •••• ${U.esc(c.last4)}</b><span>תוקף ${U.esc(String(c.exp || '').replace(/^(\d\d)(\d\d)$/, '$1/$2'))}</span><span>${U.esc(c.holder || b.guest.name || '')}${c.idNo ? ' · ת״ז ' + U.esc(c.idNo) : ''}</span>${c.guarantee ? '<small>כרטיס ביטחון</small>' : ''}</div>`).join('') : '<p class="muted">אין כרטיס שמור. מספר כרטיס מלא אף פעם לא נשמר אצלנו: רק טוקן של חברת הסליקה, 4 ספרות אחרונות ותוקף.</p>'}</div>
-      <div class="btns"><a class="btn pri" href="#pay-${U.esc(b.id)}" ${b.isNew ? 'data-needsave="1"' : ''}>למסך כרטיסי אשראי ותשלומים</a></div>`;
+      ${Pick(b)}`;
+  }
+
+  // Like B-On: four clear buttons. Each opens the payments screen on that one action.
+  function Pick(b) {
+    const a = (panel, label) => `<a class="btn" href="#pay-${U.esc(b.id)}" data-panel="${panel}" ${b.isNew ? 'data-needsave="1"' : ''}>${label}</a>`;
+    return `<div class="paypick">
+      <p class="pq">אני רוצה לבצע:</p><div class="pbig">${a('charge', 'חיוב חד פעמי')}${a('verify', 'אימות ושמירת אשראי')}</div>
+      <p class="pq">אני רוצה לשלוח בקשה:</p><div class="pbig">${a('request', 'בקשה לביצוע תשלום')}${a('guarantee', 'בקשה לפרטי אשראי לביטחון')}</div>
+    </div>`;
   }
 
   /* ---- files (names only in this stage) ---- */
@@ -464,7 +475,10 @@ const Booking = (() => {
 
   function payBox() {
     const b = F, t = Store.totals(b), prov = Store.state.settings.payProvider;
-    root.querySelector('#pay-box').innerHTML = `${Mock.off ? '<p class="msg warn">הסליקה באשראי עוד לא מחוברת באמת, ולכן לינק התשלום, בקשת האשראי לביטחון והחיוב לא פעילים כרגע. אפשר לרשום תשלום שהתקבל בדרך אחרת ב״רישום תשלום ידני״.</p>' : `
+    root.querySelector('#pay-box').innerHTML = `
+      <div class="btns"><button data-p="manual">רישום תשלום ידני</button></div>
+      ${Mock.off ? '<p class="msg warn">הסליקה באשראי עוד לא מחוברת באמת, ולכן לינק התשלום, בקשת האשראי לביטחון והחיוב לא פעילים כרגע. אפשר לרשום תשלום שהתקבל בדרך אחרת ב״רישום תשלום ידני״.</p>' : `
+      <details class="payx"${b.cardRequest && !b.card ? ' open' : ''}><summary>לינקים קבועים לתשלום ולאשראי לביטחון</summary>
       <div class="paylink">
         <div><b>לינק תשלום קבוע להזמנה</b><small>כל פתיחה שלו יוצרת עמוד תשלום חדש ב-${prov === 'zcredit' ? 'Z-Credit' : 'מסוף iCount'}, כי הלינקים שלהם פגים אחרי כ-30 דקות.</small></div>
         <code dir="ltr">${payLink('deposit')}</code>
@@ -486,8 +500,7 @@ const Booking = (() => {
           <button data-p="j5">${b.card ? 'החלפת כרטיס' : 'הזנת כרטיס כאן (J5)'}</button>
         </div>
         <div id="j5-session"></div>
-      </div>`}
-      <div class="btns"><button data-p="manual">רישום תשלום ידני</button></div>
+      </div></details>`}
       ${b.payments.length ? `<table class="ptab"><thead><tr><th>תאריך</th><th>סכום</th><th>אמצעי</th><th>אסמכתא</th><th>חשבונית</th></tr></thead><tbody>
         ${b.payments.map((p, i) => { const inv = (b.invoices || []).find(x => x.pay === i); return `<tr><td>${U.esc(p.at)}</td><td>${U.money(p.amount)}</td><td>${U.esc(p.method)}</td><td dir="ltr">${U.esc(p.ref || '')}</td><td>${inv ? `חשבונית מס/קבלה ${U.esc(inv.docnum)}` : `<button class="sm" data-inv="${i}">הפקה ב-iCount</button>`}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted">עוד לא נרשמו תשלומים.</p>'}
       <p class="muted">${t.balance > 0 ? `יתרה לתשלום: ${U.money(t.balance)}.` : ''} ${Mock.off ? '' : 'כל פעולות הסליקה והחשבוניות כאן מדומות.'}</p>`;
@@ -803,6 +816,7 @@ const Booking = (() => {
     // A press on a button must not be lost when the field being typed in re-draws the page on blur.
     root.addEventListener('mousedown', e => { if (e.target.closest('button') && document.activeElement && root.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName)) e.preventDefault(); });
     root.addEventListener('click', e => {
+      const pp = e.target.closest('a[data-panel]'); if (pp) window.PayPanel = pp.dataset.panel;
       const ns = e.target.closest('a[data-needsave]');
       if (ns) { e.preventDefault(); save(saved => leave('pay-' + saved.id)); return; }
       const b = e.target.closest('button'); if (!b) return;
