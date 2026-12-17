@@ -37,7 +37,14 @@ const Booking = (() => {
       'Гости несут ответственность за ущерб номеру и оборудованию во время проживания.',
     ],
   };
-  const termsTemplate = (b, lang) => (TERMS[lang] || TERMS.he).map((x, i) => `${i + 1}. ${x.replace('{pct}', +b.depositPct || 0).replace('{in}', b.checkinTime || '15:00').replace('{out}', b.checkoutTime || '11:00')}`).join('\n');
+  // Lines 2 and 3 talk about the deposit; with no deposit (0%) they are replaced, so the text still makes sense.
+  const TERMS_NODEP = {
+    he: ['ההזמנה משוריינת עם אישור ההזמנה. התשלום משולם עד יום ההגעה.', 'ביטול עד 14 יום לפני ההגעה: ללא חיוב. ביטול מאוחר יותר: בתיאום עם המקום.'],
+    en: ['The booking is secured once it is confirmed. Payment is made by the day of arrival.', 'Cancellation up to 14 days before arrival: free. Later cancellation: by arrangement with the property.'],
+    ru: ['Бронирование действительно после подтверждения. Оплата производится до дня заезда.', 'Отмена за 14 дней до заезда и ранее: бесплатно. Более поздняя отмена: по договорённости с администрацией.'],
+  };
+  const termsLines = (b, lang) => { const L = (TERMS[lang] || TERMS.he).slice(); if (!(+b.depositPct > 0)) L.splice(1, 2, ...(TERMS_NODEP[lang] || TERMS_NODEP.he)); return L; };
+  const termsTemplate = (b, lang) => termsLines(b, lang).map((x, i) => `${i + 1}. ${x.replace('{pct}', +b.depositPct || 0).replace('{in}', b.checkinTime || '15:00').replace('{out}', b.checkoutTime || '11:00')}`).join('\n');
   const termsText = () => F.terms != null ? F.terms : termsTemplate(F, F.lang || 'he');
 
   const g = (o, path) => path.split('.').reduce((a, k) => a == null ? a : a[k], o);
@@ -61,7 +68,7 @@ const Booking = (() => {
     const b = F, t = Store.totals(b);
     const when = {
       confirm: 'מיד בשמירת ההזמנה',
-      deposit: t.depositDue > 0 ? '24 שעות אחרי ההזמנה, אם לא שולמה' : 'המקדמה שולמה, לא תישלח',
+      deposit: t.depositDue > 0 ? '24 שעות אחרי ההזמנה, אם לא שולמה' : !(t.deposit > 0) ? 'אין מקדמה בהזמנה הזאת, לא תישלח' : 'המקדמה שולמה, לא תישלח',
       arrival: `${U.dayLabel(U.add(b.from, -3))} ב-10:00`,
       checkin: `${U.dayLabel(b.from)} ב-09:00`,
       review: `${U.dayLabel(U.add(b.to, 1))} ב-12:00`,
@@ -111,9 +118,7 @@ const Booking = (() => {
         <p>${b.extRef ? `מספר בבוקינג ${U.esc(b.extRef)} · ` : ''}${b.isNew ? `כל השדות ניתנים לעריכה.${Mock.off ? '' : ' נתונים לדוגמה.'}` : `<span class="stp st-${b.status}">${U.esc(STATUS[b.status] || b.status)}</span> · מספר הזמנה <b>${U.esc(b.num || b.id)}</b>`}</p></div>
       ${b.isNew || isBlock ? '' : `<div class="bktools" role="toolbar" aria-label="פעולות על ההזמנה">
         <button data-t="print">צפייה והדפסה</button>
-        <button data-t="send-whatsapp">שליחה לאישור וחתימה בוואטסאפ</button>
-        <button data-t="send-sms">ב-SMS</button>
-        <button data-t="send-email">במייל</button>
+        <span class="sendgrp" role="group" aria-label="שליחת ההזמנה לאישור וחתימה"><span>שליחה לאישור וחתימה:</span><button data-t="send-whatsapp">וואטסאפ</button><button data-t="send-sms">SMS</button><button data-t="send-email">מייל</button></span>
         <a class="btn" href="#pay-${U.esc(b.id)}">כרטיסי אשראי ותשלומים</a>
         <button data-t="files">קבצים${b.files && b.files.length ? ` (${b.files.length})` : ''}</button>
         ${b.guestId ? `<a class="btn ghost" href="#guest-${U.esc(b.guestId)}">כרטיס לקוח</a>` : ''}
@@ -127,7 +132,8 @@ const Booking = (() => {
               <label>סוג<select data-k="kind" data-re="1">${opt(KIND, b.kind)}</select></label>
               ${isBlock ? '' : `<label>סטטוס<select data-k="status" data-re="1">${opt(STATUS, b.status)}</select></label>
               <label>ערוץ מכירה<select data-k="source" data-re="1">${opt(SRC, b.source)}</select></label>`}
-              ${b.kind === 'meal' ? '' : `<label>יחידה<select data-k="unit" data-num="1" data-re="1">${unitOpts}</select></label>`}
+              ${b.kind === 'meal' ? '' : `<label class="w2">יחידה<select data-k="unit" data-num="1" data-re="1">${unitOpts}</select></label>`}
+              <span class="fbreak" aria-hidden="true"></span>
               <label>${b.kind === 'meal' ? 'תאריך' : 'כניסה'}<input type="date" data-k="from" data-re="1" value="${b.from}"></label>
               ${b.kind === 'meal' ? '' : `${isBlock ? '' : `<label>שעת כניסה<input type="time" data-k="checkinTime" value="${U.esc(b.checkinTime || '15:00')}"></label>`}
               <label>יציאה<input type="date" data-k="to" data-re="1" value="${b.to}"></label>
@@ -140,7 +146,7 @@ const Booking = (() => {
           <section class="card"><h2>${isBlock ? 'סיבת החסימה' : '2. לקוח'}</h2>
             <div class="fgrid">
               ${inp('guest.name', isBlock ? 'סיבה' : 'שם', 'text', `autocomplete="off"${isBlock || b.guestId ? '' : ' placeholder="שם או טלפון, מחפש גם לקוח קיים"'}`)}
-              ${isBlock ? '' : `${inp('guest.phone', 'טלפון (וואטסאפ)', 'tel', 'dir="ltr"')}${inp('guest.email', 'אימייל', 'email', 'dir="ltr"')}${inp('guest.idNo', 'ת״ז או דרכון (לחשבונית)', 'text')}
+              ${isBlock ? '' : `${inp('guest.phone', 'טלפון (וואטסאפ)', 'tel', 'dir="ltr"')}${inp('guest.email', 'אימייל', 'email', 'dir="ltr"').replace('<label>', '<label class="w2">')}${inp('guest.idNo', 'ת״ז או דרכון (לחשבונית)', 'text')}
               <label>שפת הלקוח<select data-k="lang" data-re="1">${opt(LANGS, b.lang || 'he')}</select></label>
               <label class="cl"><input type="checkbox" data-k="vatExempt" data-re="1" ${b.vatExempt ? 'checked' : ''}> תייר, פטור ממע״מ</label>`}
             </div>
@@ -299,7 +305,7 @@ const Booking = (() => {
       <p class="sumhead">${U.esc(b.guest.name || 'אורח חדש')}${b.unit ? ` · יחידה ${b.unit}` : ''}<br><small>${U.dayLabel(b.from)} ${U.esc(b.checkinTime || '')} עד ${U.dayLabel(b.to)} ${U.esc(b.checkoutTime || '')} · ${+b.adults || 0} מבוגרים${+b.children ? `, ${+b.children} ילדים` : ''}${+b.infants ? `, ${+b.infants} תינוקות` : ''}</small></p>
       ${priceRows(b, t)}
       ${others.length ? `<div class="grpsum"><b>כל ההזמנה (${others.length + 1} יחידות)</b><span>סה״כ ${U.money(gt.total)} · שולם ${U.money(gt.paid)} · יתרה ${U.money(gt.balance)}</span></div>` : ''}
-      <p class="pill ${t.depositDue > 0 ? 'warn' : 'ok'}">${t.depositDue > 0 ? `חסרה מקדמה: ${U.money(t.depositDue)}` : t.balance > 0 ? 'המקדמה שולמה' : 'שולם במלואו'}</p>
+      <p class="pill ${t.depositDue > 0 ? 'warn' : t.balance <= 0 || t.deposit > 0 ? 'ok' : 'none'}">${t.depositDue > 0 ? `חסרה מקדמה: ${U.money(t.depositDue)}` : t.balance <= 0 ? 'שולם במלואו' : t.deposit > 0 ? 'המקדמה שולמה' : t.paid > 0 ? `שולם ${U.money(t.paid)}, אין מקדמה` : 'אין מקדמה בהזמנה הזאת'}</p>
       ${b.kind === 'stay' && ns.length ? `<details><summary>פירוט לילות</summary><ul class="nights">${ns.map(n => `<li><span>${U.dayLabel(n.date)}</span><span>${U.money(n.price)}${n.extra ? ` + ${U.money(n.extra)} נוספים` : ''}</span></li>`).join('')}</ul>${b.priceOverride != null && b.priceOverride !== '' ? `<p class="muted">לפי המחירון: ${U.money(t.lodgingCalc)}</p>` : ''}</details>` : ''}
       <div class="acts">
         <button class="save" data-a="save">${b.isNew ? 'יצירת ההזמנה' : 'שמירת שינויים'}</button>
