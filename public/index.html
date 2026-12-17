@@ -22,15 +22,18 @@
   <div class="in">
     <a class="brand" href="#board">צימרים שביט <small>יומן הזמנות</small></a>
     <nav class="tabs scroll" aria-label="מסכים">
-      <a href="#board">לוח תפוסה</a>
-      <a href="#prices">מחירים וזמינות</a>
-      <a href="#booking-new">הזמנה חדשה</a>
-      <a href="#guests">אורחים</a>
-      <a href="#reports">דוחות</a>
-      <a href="#wubook">וובוק (דמה)</a>
-      <a href="#agents">סוכנים ובוטים</a>
-      <a href="#mocks">חיבורים מדומים <span id="mockcount" class="cnt" title="כמה קריאות רשומות ביומן החיבורים"></span></a>
-      <a id="logout" href="/logout" hidden title="יציאה מהיומן במכשיר הזה">יציאה</a>
+      <a href="#board" data-i="📅">לוח תפוסה</a>
+      <a href="#prices" data-i="₪">מחירים וזמינות</a>
+      <a href="#booking-new" data-i="＋">הזמנה חדשה</a>
+      <a href="#guests" data-i="👥">אורחים</a>
+      <button type="button" id="tabmore" class="tabmore" aria-expanded="false" aria-controls="tabx" data-i="☰">עוד</button>
+      <div class="tabx" id="tabx">
+        <a href="#reports" data-i="📊">דוחות</a>
+        <a href="#wubook" data-i="🧪">וובוק (דמה)</a>
+        <a href="#agents" data-i="🤖">סוכנים ובוטים</a>
+        <a href="#mocks" data-i="🔌">חיבורים מדומים <span id="mockcount" class="cnt" title="כמה קריאות רשומות ביומן החיבורים"></span></a>
+        <a id="logout" href="/logout" hidden title="יציאה מהיומן במכשיר הזה" data-i="⎋">יציאה</a>
+      </div>
     </nav>
   </div>
   <p class="demo"><span id="demo-text">מצב הדגמה: כל ההזמנות, האורחים והמחירים לדוגמה. בוקינג, סליקה, חשבוניות ווואטסאפ מדומים ולא מחוברים לשום מערכת אמיתית.</span> <span id="mode" class="mode">הנתונים נשמרים בדפדפן הזה</span> <a id="chan" class="mode chan" href="#mocks" hidden></a></p>

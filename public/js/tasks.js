@@ -25,8 +25,8 @@ const Tasks = (() => {
     const now = all.filter(x => x.t.date <= today), soon = all.filter(x => x.t.date > today && x.t.date <= U.add(today, 7));
     const row = x => `<li class="${x.t.date < today ? 'late' : ''}"><input type="checkbox" data-tdone="${x.b.id}|${x.t.id}" title="סימון שבוצע" aria-label="בוצע: ${U.esc(x.t.text)}">
       <div><b>${U.esc(x.t.text)}</b><span>${x.t.date < today ? '<em>באיחור</em> ' : ''}${U.esc(whenText(x.t))} · <a href="#booking-${x.b.id}">${U.esc(x.b.guest.name || 'ללא שם')}</a> · ${whereOf(x.b)}</span></div></li>`;
-    return `<section class="card tasks-today" id="tasks-today"><h2>🔔 תזכורות להיום${now.length ? ` <span class="cnt">${now.length}</span>` : ''}</h2>
-      ${now.length ? `<ul class="tlist">${now.map(row).join('')}</ul>` : '<p class="muted">אין תזכורות להיום. מוסיפים תזכורת מתוך דף ההזמנה.</p>'}
+    return `<section class="card tasks-today${now.length || soon.length ? '' : ' slim'}" id="tasks-today"><h2>🔔 תזכורות להיום${now.length ? ` <span class="cnt">${now.length}</span>` : ''}</h2>
+      ${now.length ? `<ul class="tlist">${now.map(row).join('')}</ul>` : '<p class="muted">אין תזכורות להיום. מוסיפים מתוך דף ההזמנה.</p>'}
       ${soon.length ? `<details><summary>בשבוע הקרוב (${soon.length})</summary><ul class="tlist">${soon.map(row).join('')}</ul></details>` : ''}
       <div id="phone-box">${phoneBox()}</div></section>`;
   }

@@ -84,6 +84,9 @@ await step('server mode: a price changed in the grid is saved and sent to Bookin
 
 await step('server mode: day restrictions set right in the grid are saved and enforced on the booking page', async () => {
   await page.evaluate(() => { location.hash = 'prices'; });
+  // The rule controls in the cells are folded away by default; show them.
+  await page.waitForSelector('[data-act="rules"]');
+  if (!(await page.locator('td.pc [data-rf="cta"]').count())) await page.click('[data-act="rules"]');
   await page.waitForSelector('td.pc[data-u="2"] [data-rf="cta"]');
   const td = page.locator('td.pc[data-u="2"]').nth(4);
   const date = await td.getAttribute('data-d');

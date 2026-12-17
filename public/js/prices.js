@@ -1,6 +1,6 @@
 /* Screen 1: prices & availability grid. */
 const Prices = (() => {
-  const V = { start: U.today(), days: 7, plan: 'direct', pending: {}, multi: false, sel: new Set(), showRules: true };
+  const V = { start: U.today(), days: 7, plan: 'direct', pending: {}, multi: false, sel: new Set(), showRules: (() => { try { return localStorage.getItem('shavit-prices-rules') === '1'; } catch (e) { return false; } })() };
   const PLAN = { direct: 'ישיר', booking: 'בוקינג' };
   const other = p => p === 'direct' ? 'booking' : 'direct';
   const RULES = ['closed', 'minNights', 'maxNights', 'cta', 'ctd'];
@@ -96,7 +96,7 @@ const Prices = (() => {
         return Store.channelDay(u, d);
       });
       await Mock.beds24.pushCalendar(changes);
-      U.toast(`עודכנו ${changes.length} ימים בבוקינג (מדומה, דרך Beds24)`);
+      U.toast(Store.remote && Store.channel && Store.channel.mode !== 'mock' ? `${changes.length} ימים נשלחים ל-Beds24` : `עודכנו ${changes.length} ימים בבוקינג (מדומה, דרך Beds24)`);
     }
   }
 
@@ -185,7 +185,7 @@ const Prices = (() => {
       ${V.multi && V.sel.size ? selBar() : ''}
       <div class="legend">
         <span><i class="av g">1</i> פנוי למכירה</span><span><i class="av r">0</i> תפוס</span><span><i class="av k">0</i> סגור למכירה</span>
-        <span><i class="sw chg"></i> שינוי שעוד לא נשמר</span><span>מינ׳/מקס׳ = מינימום/מקסימום לילות לכניסה ביום הזה</span><span class="muted">״שמירה״ שולחת את השינויים גם לבוקינג (כרגע מדומה)</span>
+        <span><i class="sw chg"></i> שינוי שעוד לא נשמר</span><span>מינ׳/מקס׳ = מינימום/מקסימום לילות לכניסה ביום הזה</span><span class="muted">${Store.remote && Store.channel && Store.channel.mode === 'live' ? '״שמירה״ שולחת את השינויים ל-Beds24. מחובר ל-Beds24, עדיין לא לבוקינג' : '״שמירה״ שולחת את השינויים גם לבוקינג (כרגע מדומה)'}</span>
       </div>`;
   }
 
@@ -349,7 +349,7 @@ const Prices = (() => {
         else if (b.dataset.act === 'bulk') bulkDialog();
         else if (b.dataset.act === 'periods') periodsDialog();
         else if (b.dataset.act === 'whole') wholeDialog();
-        else if (b.dataset.act === 'rules') { V.showRules = !V.showRules; render(); }
+        else if (b.dataset.act === 'rules') { V.showRules = !V.showRules; try { localStorage.setItem('shavit-prices-rules', V.showRules ? '1' : '0'); } catch (e) { /* private mode */ } render(); }
         else if (b.dataset.act === 'multi') { V.multi = !V.multi; V.sel.clear(); render(); }
         else if (b.dataset.sb) selAction(b.dataset.sb);
         return;
