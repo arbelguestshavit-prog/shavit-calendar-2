@@ -350,6 +350,14 @@ pre{background:var(--head);border-radius:8px;padding:10px;font-size:12px;overflo
   .pc{min-width:100px}
   .board{--cw:64px;min-width:calc(var(--lw) + var(--n,4) * 64px)}
   .board.wide{--cw:46px;min-width:calc(var(--lw) + 31 * 46px)}
+  /* Phone month strip: 4 days fill the screen, swipe sideways for the rest of the month. */
+  .bwrap.strip{container-type:inline-size;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding-inline-start:var(--lw)}
+  .board.strip{--cw:calc((100vw - 22px - var(--lw)) / 4);min-width:calc(var(--lw) + var(--n) * var(--cw))}
+  @supports (width:1cqw){.board.strip{--cw:calc((100cqw - var(--lw)) / 4)}}
+  .board.strip .brow{grid-template-columns:var(--lw) repeat(var(--n),var(--cw))}
+  .board.strip .bh{scroll-snap-align:start}
+  .board.strip .bh.send{scroll-snap-align:none;display:flex;flex-direction:column;gap:4px;justify-content:center;padding:4px}
+  .board.strip .bh.send button{font-size:13px;padding:6px 4px;min-height:36px}
   .lab{padding:6px 8px}
   .lab small,.pgrid th.un small{display:none}
   .pgrid th.un{padding:8px;font-size:14px}
