@@ -20,6 +20,12 @@ const Board = (() => {
   }
   // On a phone the week view shows 4 days with wider columns, so names fit.
   const shown = () => V.days === 7 && isPhone() ? 4 : V.days;
+  // On a phone the 4-day view is a strip of a whole month (31 days) that is swiped sideways,
+  // 4 days on the screen at a time. The unit names stay fixed at the side.
+  const STRIP = 31;
+  const isStrip = () => V.view !== 'month' && V.days === 7 && isPhone();
+  const count = () => isStrip() ? STRIP : shown();
+  let stripPos = null; // where the strip was swiped to, kept across redraws of the same month
   const SRC1 = b => Store.SOURCES[ShavitCore.sourceOf(b)];
   const icon = b => b.kind === 'block' ? '' : `<i class="src s-${ShavitCore.sourceOf(b)}" title="${SRC1(b).label}">${SRC1(b).icon}</i>`;
 
@@ -37,9 +43,11 @@ const Board = (() => {
   function render() {
     closePop();
     if (V.view === 'month') return renderMonth();
-    const days = U.range(V.start, shown()), t = U.today();
+    const strip = isStrip();
+    const keep = strip && stripPos && stripPos.start === V.start ? stripPos.x : 0;
+    const days = U.range(V.start, count()), t = U.today();
     const S = Store.state;
-    const cols = `style="--n:${days.length}"`;
+    const cols = `style="--n:${days.length + (strip ? 1 : 0)}"`;
     const head = days.map((d, i) => {
       const h = U.holiday(d);
       return `<div class="bh${d === t ? ' today' : ''}${U.dow(d) >= 5 ? ' we' : ''}" style="grid-column:${i + 2}"><b>${V.days > 7 ? U.DAYS_SHORT[U.dow(d)] + ' ' + U.dm(d) : U.dayLabel(d)}</b>${d === t || h ? `<small>${[d === t ? 'היום' : '', h].filter(Boolean).join(' · ')}</small>` : ''}</div>`;
@@ -68,9 +76,9 @@ const Board = (() => {
       <div class="toolbar">
         <button class="pri" data-nav="0">היום</button>
         <div class="nav">
-          <button data-nav="-1">${V.days > 7 ? 'חודש קודם' : shown() < 7 ? `${shown()} ימים אחורה` : 'שבוע קודם'}</button>
-          <label class="range"><span>${U.DAYS[U.dow(days[0])]} ${U.dm(days[0])} עד ${U.DAYS[U.dow(days.at(-1))]} ${U.dmy(days.at(-1))}</span><input type="date" id="b-start" value="${V.start}" aria-label="מתאריך"></label>
-          <button data-nav="1">${V.days > 7 ? 'חודש הבא' : shown() < 7 ? `${shown()} ימים קדימה` : 'שבוע הבא'}</button>
+          <button data-nav="-1">${V.days > 7 || strip ? 'חודש קודם' : shown() < 7 ? `${shown()} ימים אחורה` : 'שבוע קודם'}</button>
+          <label class="range"><span id="b-rng">${U.DAYS[U.dow(days[0])]} ${U.dm(days[0])} עד ${U.DAYS[U.dow(days.at(-1))]} ${U.dmy(days.at(-1))}</span><input type="date" id="b-start" value="${V.start}" aria-label="מתאריך"></label>
+          <button data-nav="1">${V.days > 7 || strip ? 'חודש הבא' : shown() < 7 ? `${shown()} ימים קדימה` : 'שבוע הבא'}</button>
         </div>
         <div class="seg" role="group" aria-label="טווח">
           <button data-days="7" class="${V.days === 7 ? 'on' : ''}">${shown() < 7 ? shown() : 7} ימים</button>
@@ -85,8 +93,8 @@ const Board = (() => {
         <div class="pchips">${parked.length ? parked.map(b => `<div class="bar chip s-${b.source}" data-bk="${b.id}" tabindex="0" role="button">${icon(b)}<span>${label(b)} · ${U.dm(b.from)} עד ${U.dm(b.to)}</span></div>`).join('') : '<span class="muted">אין הזמנות בחניה</span>'}</div>
         <span class="hint">גוררים לכאן הזמנה בזמן החלפת חדרים, ואחר כך גוררים אותה ליחידה שהתפנתה</span>
       </div>
-      <div class="scroll bwrap" id="bwrap"><div class="board ${V.days > 7 ? 'wide' : ''}" style="--n:${days.length}">
-        <div class="brow head" ${cols}><div class="lab">יחידה</div>${head}</div>
+      <div class="scroll bwrap${strip ? ' strip' : ''}" id="bwrap"><div class="board ${V.days > 7 ? 'wide' : ''}${strip ? ' strip' : ''}" style="--n:${days.length + (strip ? 1 : 0)}">
+        <div class="brow head" ${cols}><div class="lab">יחידה</div>${head}${strip ? `<div class="bh send" style="grid-column:${days.length + 2}"><button data-nav="1">לחודש הבא ←</button><button class="ghost" data-nav="0">היום</button></div>` : ''}</div>
         ${unitRows}
         <div class="brow stats wrow" ${cols}><div class="lab"><b>כל המתחם</b><small>בוקינג/Airbnb: פתוח רק כשכל 7 פנויות</small></div>${whole}</div>
         <div class="brow meals" ${cols}><div class="lab"><b>ללא לינה</b><button class="plus" data-meal="1" aria-label="הזמנת ארוחות בלי לינה">+</button></div>${meals}</div>
@@ -99,9 +107,30 @@ const Board = (() => {
       </div>
       ${recentHtml()}`;
     armBars();
+    if (strip) return armStrip(days, keep);
     if (V.days === 7) return;
     const tc = root.querySelector('.bh.today');
     if (tc) tc.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+  // Swiping the strip: the date line above shows the days now on the screen, and the place is remembered
+  // so a redraw (after a move or a status change) does not jump back to the start of the month.
+  function armStrip(days, keep) {
+    const w = root.querySelector('#bwrap'), rng = root.querySelector('#b-rng');
+    if (!w) return;
+    stripPos = { start: V.start, x: keep };
+    if (keep) w.scrollLeft = keep;
+    let raf = 0;
+    const show = () => {
+      raf = 0;
+      stripPos = { start: V.start, x: w.scrollLeft };
+      const cell = w.querySelector('.bh'), cw = cell ? cell.getBoundingClientRect().width : 0;
+      if (!cw || !rng) return;
+      const i = Math.max(0, Math.min(days.length - 1, Math.round(Math.abs(w.scrollLeft) / cw)));
+      const j = Math.min(days.length - 1, i + 3);
+      rng.textContent = `${U.DAYS[U.dow(days[i])]} ${U.dm(days[i])} עד ${U.DAYS[U.dow(days[j])]} ${U.dmy(days[j])}`;
+    };
+    w.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(show); }, { passive: true });
+    show();
   }
   const mealText = b => {
     const parts = b.addons.map(x => x.name);
@@ -261,7 +290,7 @@ const Board = (() => {
         if (b.dataset.view) { V.view = b.dataset.view; if (V.view === 'board') V.start = V.sel || V.start; else { V.month = V.start.slice(0, 7); V.sel = V.start; } render(); return; }
         if (b.dataset.mnav) { V.month = b.dataset.mnav === '0' ? U.today().slice(0, 7) : addMonth(V.month, +b.dataset.mnav); V.sel = b.dataset.mnav === '0' ? U.today() : V.month + '-01'; renderMonth(); return; }
         if (b.dataset.newat) { const [u, d] = b.dataset.newat.split('|'); App.newBooking({ unit: +u, from: d, to: U.add(d, 1) }); return; }
-        if (b.dataset.nav) { V.start = b.dataset.nav === '0' ? U.today() : U.add(V.start, +b.dataset.nav * shown()); render(); }
+        if (b.dataset.nav) { stripPos = null; V.start = b.dataset.nav === '0' ? U.today() : U.add(V.start, +b.dataset.nav * count()); render(); }
         else if (b.dataset.days) { V.days = +b.dataset.days; render(); }
         else if (b.dataset.new) App.go('booking-new');
         else if (b.dataset.meal) App.newBooking({ kind: 'meal', unit: null, from: V.start, to: U.add(V.start, 1), adults: 2, addons: [Store.addonLine(Store.catalog().find(a => a.id === 'breakfast') || Store.catalog()[0], { kind: 'meal', adults: 2, children: 0 })] });
