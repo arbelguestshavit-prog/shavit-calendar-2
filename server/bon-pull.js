@@ -52,10 +52,28 @@ function spread(list) {
   }
 }
 
+/* A short fingerprint of one B-On report row, so a regular check can send only the rows that changed
+   (GET /api/bon/hashes gives the fingerprints the calendar has). The same function runs in the browser. */
+export const HASH_COLS = ['מספר הזמנה', 'שם מלא', 'תאריך כניסה', 'תאריך יציאה', 'יחידת אירוח', 'הרכב האורחים', 'עלות האירוח', 'סה"כ תוספות', 'סה"כ כולל מע״מ', 'סה״כ שולם', 'סטטוס', 'טלפון', 'אימייל', 'מקור ההזמנה', 'לקוח תייר / ללא מע"מ'];
+export function rowHash(values) {
+  const t = values.map(v => String(v ?? '').replace(/\s+/g, ' ').replace(/\s*₪$/, '').trim()).join('|');
+  let h = 5381;
+  for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+function hashes(rows) {
+  const h = rows.findIndex(r => Array.isArray(r) && String(r[0]).trim() === 'מספר הזמנה');
+  const idx = HASH_COLS.map(c => rows[h].findIndex(x => String(x).trim() === c));
+  const out = {};
+  for (const r of rows.slice(h + 1)) if (Array.isArray(r) && String(r[0] ?? '').trim()) out[String(r[0]).trim()] = rowHash(idx.map(i => (i < 0 ? '' : r[i])));
+  return out;
+}
+
 /* rows: the report table, header row first ("מספר הזמנה", "שם מלא", "תאריך כניסה", ...).
    st: the calendar's current state. Returns the change for sync() and a report. */
 export function planBonPull(rows, st, { today, at } = {}) {
   if (!Array.isArray(rows) || !rows.some(r => Array.isArray(r) && String(r[0]).trim() === 'מספר הזמנה')) throw new Error('לא נמצאה טבלת הזמנות של B-On');
+  const hashOf = hashes(rows);
   const built = buildState({ reservations: rows, clients: [['שם']], settings: st.settings, today }).state;
   const have = new Map(st.bookings.filter(b => b.bonId).map(b => [b.id, b]));
   const byNo = new Map();
@@ -83,7 +101,7 @@ export function planBonPull(rows, st, { today, at } = {}) {
         }
         b.notes = `הועתק מ-B-On אוטומטית, הזמנה ${no}`;
         b.log = [{ at, text: `הועתק מ-B-On (הזמנה ${no})` }];
-        b.bonSnap = snap(b);
+        b.bonSnap = snap(b); b.bonHash = hashOf[no];
         ch.bookings[b.id] = b;
       }
       report.added.push(label(list));
@@ -94,7 +112,7 @@ export function planBonPull(rows, st, { today, at } = {}) {
     // First time this order is seen since the move: remember B-On's copy, change nothing.
     const unmarked = mine.filter(x => !x.bonSnap);
     if (!changed.length) {
-      for (const [i, b] of list.entries()) if (!mine[i].bonSnap) { const x = clone(mine[i]); x.bonSnap = snap(b); marks.push(x); }
+      for (const [i, b] of list.entries()) if (!mine[i].bonSnap || mine[i].bonHash !== hashOf[no]) { const x = clone(mine[i]); x.bonSnap = snap(b); x.bonHash = hashOf[no]; marks.push(x); }
       report.marked += unmarked.length;
       // Seen for the first time: if the calendar already differs from B-On, say so (not changed here).
       if (unmarked.length && list.some((b, i) => !mine[i].bonSnap && snap(mine[i]) !== snap(b))) report.differs.push(label(list));
@@ -102,7 +120,7 @@ export function planBonPull(rows, st, { today, at } = {}) {
     }
     if (list.length > 1) { report.manual.push(Object.assign(label(list), { why: 'הזמנה מקושרת (כמה יחידות) השתנתה ב-B-On' })); continue; }
     const x = applyBon(clone(mine[0]), list[0], at);
-    x.bonSnap = snap(list[0]);
+    x.bonSnap = snap(list[0]); x.bonHash = hashOf[no];
     ch.bookings[x.id] = x;
     report.updated.push(label(list));
   }

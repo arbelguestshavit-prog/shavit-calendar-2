@@ -10,7 +10,7 @@ import { payPage, simplePage } from './pay-page.js';
 import { beds24Live, Beds24Error } from './beds24-live.js';
 import * as Push from './push.js';
 import { runTaskAlerts, taskNext, pushOpts } from './alerts.js';
-import { planBonPull } from './bon-pull.js';
+import { planBonPull, HASH_COLS } from './bon-pull.js';
 import { agentRest, agentMcp, listKeys, createKey, revokeKey, readLog, SCOPES, AgentError } from './agents.js';
 
 const Core = globalThis.ShavitCore;
@@ -523,6 +523,12 @@ export async function handle(request, env, ctx) {
       return json({ ok: true, step: b.step, rows: stm.length });
     }
     if (path === '/api/sync' && method === 'POST') return json(await sync(db, env, await body(request), origin));
+    if (path === '/api/bon/hashes' && method === 'GET') {
+      const r = await db.prepare("SELECT json_extract(data, '$.bonId') AS no, json_extract(data, '$.bonHash') AS h FROM bookings WHERE json_extract(data, '$.bonId') IS NOT NULL").all();
+      const out = {};
+      for (const x of r.results || []) out[x.no] = out[x.no] === undefined || out[x.no] === x.h ? x.h || '' : '';
+      return json({ cols: HASH_COLS, hashes: out });
+    }
     if (path === '/api/bon/status' && method === 'GET') {
       const r = await db.prepare('SELECT value FROM settings WHERE key = ?').bind('bonPull').first();
       return json({ last: r ? JSON.parse(r.value) : null });
