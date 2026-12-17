@@ -130,6 +130,15 @@ textarea{resize:vertical}
 .pgrid.wide .cl{font-size:0}.pgrid.wide .cl input{font-size:13px}
 .pgrid.wide .auto,.pgrid.wide .chgl{display:none}
 .pgrid.wide thead th{font-size:13px;padding:6px 2px}
+/* Prices month strip: 7 days fill the screen (4 on a phone); scroll sideways for the rest of the month. */
+.gridwrap.strip{container-type:inline-size;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding-inline-start:var(--lw)}
+.pgrid.strip{--per:7;--cw:calc((100vw - 60px - var(--lw)) / var(--per));table-layout:fixed;min-width:0;width:calc(var(--lw) + var(--n) * var(--cw))}
+@supports (width:1cqw){.pgrid.strip{--cw:calc((100cqw - var(--lw)) / var(--per))}}
+.pgrid.strip thead th:not(.un){width:var(--cw);scroll-snap-align:start}
+.pgrid.strip .pc{min-width:0}
+.pgrid.strip th.send{scroll-snap-align:none}
+.pgrid.strip td.send{vertical-align:top;padding:8px 4px}
+.pgrid.strip td.send button{display:block;width:100%;font-size:13px;padding:6px 4px;min-height:36px;margin:0 0 6px}
 .selbar{position:fixed;bottom:12px;inset-inline:12px;z-index:15;max-width:980px;margin:auto;background:var(--card);border:2px solid var(--pri);border-radius:12px;box-shadow:0 8px 30px #0003;padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .selbar label{display:flex;gap:6px;align-items:center}
 .selbar input{width:90px}
@@ -361,6 +370,7 @@ pre{background:var(--head);border-radius:8px;padding:10px;font-size:12px;overflo
   .board{--cw:64px;min-width:calc(var(--lw) + var(--n,4) * 64px)}
   .board.wide{--cw:46px;min-width:calc(var(--lw) + 31 * 46px)}
   .board.strip{--per:4}
+  .pgrid.strip{--per:4}
   .lab{padding:6px 8px}
   .lab small,.pgrid th.un small{display:none}
   .pgrid th.un{padding:8px;font-size:14px}
