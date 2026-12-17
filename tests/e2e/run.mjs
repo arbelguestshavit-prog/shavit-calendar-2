@@ -154,6 +154,9 @@ await step('server mode: a payment recorded on the payments screen is saved, als
   await page.click('[data-x="manual"]');
   await page.fill('#mp-amt', '100');
   await page.click('dialog[open] [data-i="0"]');
+  // Above the balance (the guest may already have paid it all), the app asks for a second press on purpose.
+  await page.waitForTimeout(300);
+  if (await page.locator('dialog[open] #mp-amt').count()) await page.click('dialog[open] [data-i="0"]');
   let got;
   for (let i = 0; i < 20; i++) { await page.waitForTimeout(250); got = (await api(`/api/bookings/${newId}`)).booking; if (got.payments.length > before) break; }
   assert.equal(got.payments.length, before + 1, 'payment reached the server');
