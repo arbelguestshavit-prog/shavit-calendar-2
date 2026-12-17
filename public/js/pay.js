@@ -3,7 +3,7 @@
    guarantee request, saved cards (charge / refund / hold), charges log, open requests, manual payment.
    Everything here is MOCKED: Z-Credit, iCount, WhatsApp, SMS and email only return sample answers. */
 const Pay = (() => {
-  let root, B = null;
+  let root, B = null, PANEL = null;
   const DOCS = { invrec: 'חשבונית מס/קבלה', receipt: 'קבלה', invoice: 'חשבונית מס', refund: 'חשבונית זיכוי', none: 'בלי מסמך' };
   const CH = { whatsapp: 'וואטסאפ', sms: 'SMS', email: 'מייל' };
   const CREDIT = { 1: 'רגיל', 8: 'תשלומים שווים', 6: 'קרדיט' };
@@ -41,7 +41,7 @@ const Pay = (() => {
   }
 
   function open(id) {
-    B = Store.get(id);
+    B = Store.get(id); PANEL = window.PayPanel || null; window.PayPanel = null;
     if (!B) { U.toast('ההזמנה לא נמצאה', 'err'); App.go('board'); return; }
     fill(); render();
   }
@@ -50,22 +50,9 @@ const Pay = (() => {
     const b = B, t = Store.totals(b), cs = Store.cards(b);
     const due = t.depositDue > 0 ? t.depositDue : Math.max(0, t.balance);
     const openReq = b.requests.filter(r => r.status === 'open');
-    root.innerHTML = `
-      <div class="ph"><a href="#booking-${b.id}" class="back">→ לדף ההזמנה</a><h1>כרטיסי אשראי ותשלומים</h1>
-        <p><b>${U.esc(b.guest.name)}</b> · ${b.unit ? 'יחידה ' + b.unit + ' · ' : ''}${U.dayLabel(b.from)} עד ${U.dayLabel(b.to)} · מסוף ${Store.state.settings.payProvider === 'icount' ? 'iCount' : 'Z-Credit'} · <span class="muted">הכל מדומה, שום חיוב לא יוצא</span></p></div>
-      <div class="kpis paykpi">
-        <div><small>סה״כ להזמנה</small><b>${U.money(t.total)}</b></div>
-        <div><small>שולם</small><b class="ok">${U.money(t.paid)}</b></div>
-        <div><small>יתרה</small><b>${U.money(t.balance)}</b></div>
-        <div><small>${t.depositDue > 0 ? 'חסרה מקדמה' : 'מקדמה'}</small><b class="${t.depositDue > 0 ? 'bad' : ''}">${U.money(t.depositDue > 0 ? t.depositDue : t.deposit)}</b></div>
-        <div><small>בקשות פתוחות</small><b>${openReq.length}</b></div>
-      </div>
-
-      ${IcountUI.section(b)}
-
-      <h2 class="sub">מסוף Z-Credit ופעולות נוספות (מדומה)</h2>
-      <div class="paygrid">
-        <section class="card"><h2>חיוב חד פעמי</h2>
+    const pk = (k, label) => `<button data-panel="${k}" class="${PANEL === k ? 'on' : ''}" aria-pressed="${PANEL === k}">${label}</button>`;
+    const P = {
+      charge: `<section class="card"><h2>חיוב חד פעמי</h2>
           <div class="fgrid">
             <label>סכום (₪)<input type="number" id="c-amt" value="${due}" min="1" inputmode="numeric"></label>
             <label>מספר תשלומים<select id="c-n">${nums(12, 1)}</select></label>
@@ -75,9 +62,8 @@ const Pay = (() => {
           </div>
           <div class="btns"><button class="pri" data-x="charge">חיוב</button></div>
           <div id="c-out"></div>
-        </section>
-
-        <section class="card"><h2>אימות ושמירת אשראי</h2>
+        </section>`,
+      verify: `<section class="card"><h2>אימות ושמירת אשראי</h2>
           <p class="muted">בודק שהכרטיס תקין ושומר טוקן לחיוב מאוחר יותר, בלי לחייב.</p>
           <div class="fgrid">
             <label>שם בעל הכרטיס<input id="v-name" value="${U.esc(b.guest.name)}"></label>
@@ -85,9 +71,8 @@ const Pay = (() => {
           </div>
           <div class="btns"><button data-x="verify">פתיחת עמוד מאובטח להזנת הכרטיס</button></div>
           <div id="v-out"></div>
-        </section>
-
-        <section class="card wide"><h2>בקשה לביצוע תשלום</h2>
+        </section>`,
+      request: `<section class="card"><h2>בקשה לביצוע תשלום</h2>
           <p class="muted">שולחים לאורח לינק קבוע. כל פתיחה יוצרת עמוד תשלום חדש, אז הלינק לא פג.</p>
           <div class="fgrid">
             <label>שם<input id="r-name" value="${U.esc(b.guest.name)}"></label>
@@ -103,9 +88,8 @@ const Pay = (() => {
             <label>שליחה ב<select id="r-ch">${opt(CH, b.guest.phone ? 'whatsapp' : 'email')}</select></label>
           </div>
           <div class="btns"><button class="pri" data-x="request">שליחת בקשת התשלום</button></div>
-        </section>
-
-        <section class="card"><h2>בקשה לפרטי אשראי לביטחון</h2>
+        </section>`,
+      guarantee: `<section class="card"><h2>בקשה לפרטי אשראי לביטחון</h2>
           <p class="muted">האורח מזין כרטיס בעמוד המאובטח. נשמר טוקן (J5), בלי חיוב.</p>
           <div class="fgrid">
             <label>שם<input id="g-name" value="${U.esc(b.guest.name)}"></label>
@@ -115,13 +99,29 @@ const Pay = (() => {
           </div>
           <div class="btns"><button data-x="guarantee">שליחת הבקשה</button></div>
           ${b.card ? `<p class="msg ok">יש כרטיס ביטחון: •••• ${U.esc(b.card.last4)}</p>` : ''}
-        </section>
-
-        <section class="card"><h2>רישום תשלום ידני</h2>
-          <p class="muted">מזומן, צ׳ק, העברה בנקאית, ביט, או אשראי שנסלק במכשיר אחר. אפשר גם במטבע זר.</p>
-          <div class="btns"><button data-x="manual">רישום תשלום</button></div>
-        </section>
+        </section>`
+    };
+    root.innerHTML = `
+      <div class="ph"><a href="#booking-${b.id}" class="back">→ לדף ההזמנה</a><h1>כרטיסי אשראי ותשלומים</h1>
+        <p><b>${U.esc(b.guest.name)}</b> · ${b.unit ? 'יחידה ' + b.unit + ' · ' : ''}${U.dayLabel(b.from)} עד ${U.dayLabel(b.to)} · מסוף ${Store.state.settings.payProvider === 'icount' ? 'iCount' : 'Z-Credit'} · <span class="muted">הכל מדומה, שום חיוב לא יוצא</span></p></div>
+      <div class="kpis paykpi">
+        <div><small>סה״כ להזמנה</small><b>${U.money(t.total)}</b></div>
+        <div><small>שולם</small><b class="ok">${U.money(t.paid)}</b></div>
+        <div><small>יתרה</small><b>${U.money(t.balance)}</b></div>
+        <div><small>${t.depositDue > 0 ? 'חסרה מקדמה' : 'מקדמה'}</small><b class="${t.depositDue > 0 ? 'bad' : ''}">${U.money(t.depositDue > 0 ? t.depositDue : t.deposit)}</b></div>
+        ${openReq.length ? `<div><small>בקשות פתוחות</small><b>${openReq.length}</b></div>` : ''}
       </div>
+
+      <section class="card paypick">
+        <p class="pq">אני רוצה לבצע:</p>
+        <div class="pbig">${pk('charge', 'חיוב חד פעמי')}${pk('verify', 'אימות ושמירת אשראי')}</div>
+        <p class="por">או</p>
+        <p class="pq">אני רוצה לשלוח בקשה:</p>
+        <div class="pbig">${pk('request', 'בקשה לביצוע תשלום')}${pk('guarantee', 'בקשה לפרטי אשראי לביטחון')}</div>
+        <p class="por">או</p>
+        <div class="pbig one"><button data-x="manual">רישום תשלום ידני (מזומן, העברה, ביט)</button></div>
+      </section>
+      ${PANEL ? `<div class="paypanel" id="paypanel">${P[PANEL]}</div>` : ''}
 
       <section class="card"><h2>כרטיסים שמורים</h2>
         ${cs.length ? `<div class="scroll"><table class="ptab stack"><thead><tr><th>כרטיס</th><th>בעל הכרטיס</th><th>תוקף</th><th>נשמר</th><th>פעולות</th></tr></thead><tbody>
@@ -150,7 +150,9 @@ const Pay = (() => {
           ${b.charges.slice().reverse().map(c => `<tr><td>${U.esc(c.at)}</td><td>${KIND[c.kind] || c.kind}${c.payments > 1 ? ` · ${c.payments} תשלומים` : ''}</td><td>${c.amount ? U.money(c.amount) : ''}</td><td>${c.last4 ? '•••• ' + U.esc(c.last4) : ''}</td><td dir="ltr">${U.esc(c.ref)}</td>
             <td>${c.kind === 'hold' && !c.closed ? `<button class="sm" data-hold="capture" data-id="${c.id}">חיוב מהמסגרת</button><button class="sm ghost" data-hold="release" data-id="${c.id}">שחרור</button>` : c.closed ? `<small>${U.esc(c.closed)}</small>` : ''}</td></tr>`).join('')}
         </tbody></table></div>` : '<p class="muted">עוד אין פעולות אשראי בהזמנה הזאת.</p>'}
-      </section>`;
+      </section>
+
+      ${IcountUI.section(b)}`;
   }
 
   /* ---- actions ---- */
@@ -350,6 +352,7 @@ const Pay = (() => {
       b.disabled = true;
       try {
         if (b.dataset.ic) await IcountUI.action(b.dataset.ic, root, B, render);
+        else if (b.dataset.panel) { PANEL = PANEL === b.dataset.panel ? null : b.dataset.panel; render(); const pn = root.querySelector('#paypanel'); if (pn) pn.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
         else if (b.dataset.x) await act(b.dataset.x, b);
         else if (b.dataset.req) await reqAct(b.dataset.req, b.dataset.id);
         else if (b.dataset.card) cardAct(b.dataset.card, b.dataset.id);

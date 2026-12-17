@@ -409,7 +409,7 @@ const Store = (() => {
       depositPct: S.settings.depositPct,
       addons: [],
       payments: [], card: null, cardRequest: null, invoices: [], signature: null,
-      reminders: { confirm: true, deposit: true, arrival: true, checkin: true, review: false },
+      reminders: { confirm: false, deposit: false, arrival: false, checkin: false, review: false },
       log: [], extRef: null, isNew: true, payToken: token(), createdAt: new Date().toISOString(),
     }, EXTRA(), { checkinTime: S.settings.checkinTime || '15:00', checkoutTime: S.settings.checkoutTime || '11:00', origin: 'טלפון' }, o);
   }
