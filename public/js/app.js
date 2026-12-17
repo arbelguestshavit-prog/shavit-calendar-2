@@ -79,12 +79,12 @@ const App = (() => {
     const C = Store.channel, real = Store.remote && C.mode !== 'mock', sends = real && C.mode === 'live';
     const when = iso => iso ? new Date(iso).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
     const chanBox = !real ? '' : `<div class="chanbox ${C.pending || C.pullError ? 'bad' : 'good'}">
-        <b>Beds24 מחובר באמת${sends ? '' : ' (קריאה בלבד)'}</b>
+        <b>מחובר ל-Beds24, עדיין לא לבוקינג${sends ? '' : ' (קריאה בלבד)'}</b>
         ${C.pending ? `<p class="msg err">${C.pending} עדכונים מחכים לשליחה ל-Beds24. הניסיון האחרון נכשל${C.failedAt ? ' ב-' + when(C.failedAt) : ''}: <span dir="ltr">${U.esc(C.error)}</span><br>הם נשמרו ונשלחים שוב אוטומטית בכל דקה. עד אז ייתכן ש-Beds24 מציג יחידה תפוסה כפנויה.</p>` : `<p class="msg ok">כל העדכונים נשלחו ל-Beds24${C.lastOk ? ' (שליחה חוזרת אחרונה הצליחה ב-' + when(C.lastOk) + ')' : ''}.</p>`}
         ${C.pullError ? `<p class="msg err">בדיקת הזמנות שפוספסו נכשלה: <span dir="ltr">${U.esc(C.pullError)}</span></p>` : `<p class="muted">הזמנה מבוקינג נכנסת לבד תוך שניות. בנוסף, כל 10 דקות היומן בודק ב-Beds24 אם פוספסה הזמנה${C.lastPull ? ' (בדיקה אחרונה: ' + when(C.lastPull) + ')' : ''}. ${C.timer ? 'הבדיקה רצה גם כשהיומן סגור.' : 'הבדיקה רצה כשהיומן פתוח באחד המכשירים.'}</p>`}
         <div class="btns">${C.pending ? '<button class="pri" data-act="chretry">שליחה חוזרת עכשיו</button>' : ''}<button data-act="chpull">בדיקת הזמנות שפוספסו עכשיו</button></div></div>`;
     el.innerHTML = `<div class="ph"><h1>${real ? 'חיבורים' : 'חיבורים מדומים'}</h1>
-      <p>${real ? `<b>Beds24 מחובר באמת</b>${sends ? ': כל שינוי של מחיר, סגירה או הזמנה נשלח ל-Beds24 האמיתי' : ', בקריאה בלבד'}. Z-Credit, iCount ו-shavit-bot עדיין מדומים. כל קריאה נרשמת כאן.` : 'כל קריאה ל-Beds24, Z-Credit, iCount ו-shavit-bot נרשמת כאן עם הבקשה והתשובה לדוגמה. שום קריאה לא יוצאת החוצה.'}</p>
+      <p>${real ? `<b>מחובר ל-Beds24, עדיין לא לבוקינג</b>${sends ? ': כל שינוי של מחיר, סגירה או הזמנה נשלח ל-Beds24 האמיתי' : ', בקריאה בלבד'}. Z-Credit, iCount ו-shavit-bot עדיין מדומים. כל קריאה נרשמת כאן.` : 'כל קריאה ל-Beds24, Z-Credit, iCount ו-shavit-bot נרשמת כאן עם הבקשה והתשובה לדוגמה. שום קריאה לא יוצאת החוצה.'}</p>
       <p class="muted">${Store.remote ? 'מחובר לשרת: הנתונים נשמרים במסד הנתונים (D1).' : 'תצוגה בלי שרת: הנתונים נשמרים בדפדפן הזה בלבד.'}</p></div>
       ${chanBox}
       <div class="opsgrid">
@@ -123,6 +123,7 @@ const App = (() => {
     const key = ['prices', 'board', 'booking', 'pay', 'mocks', 'guests', 'reports', 'wubook', 'agents'].includes(name) ? name : name === 'guest' ? 'guests' : name === 'demopay' || name === 'demodoc' ? 'demo' : 'board';
     document.querySelectorAll('main > section').forEach(s => { s.hidden = s.id !== 'v-' + key; });
     document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + key || (key === 'booking' && a.getAttribute('href') === '#booking-new' && id === 'new')));
+    { const m = document.getElementById('tabmore'); if (m) m.classList.toggle('on', !!document.querySelector('.tabx a.on')); }
     const el = document.getElementById('v-' + key);
     if (key === 'prices') { if (!views.prices) { Prices.mount(el); views.prices = 1; } else Prices.render(); }
     if (key === 'board') { if (!views.board) { Board.mount(el); views.board = 1; } else Board.render(); }
@@ -167,7 +168,7 @@ const App = (() => {
     const bad = C.pending || C.pullError;
     chip.className = 'mode chan ' + (bad ? 'bad' : 'on');
     chip.textContent = C.pending ? `Beds24: ${C.pending} עדכונים מחכים לשליחה` : C.pullError ? 'Beds24: בדיקת ההזמנות נכשלה' : C.mode === 'live' ? 'Beds24 מחובר ומעודכן' : 'Beds24 מחובר (קריאה בלבד)';
-    text.textContent = `Beds24 מחובר באמת${C.mode === 'live' ? ': מחירים, סגירות והזמנות נשלחים אליו' : ' בקריאה בלבד'}. סליקה וחשבוניות עדיין מדומות.`;
+    text.textContent = `מחובר ל-Beds24, עדיין לא לבוקינג${C.mode === 'live' ? ': מחירים, סגירות והזמנות נשלחים אליו' : ' בקריאה בלבד'}. סליקה וחשבוניות עדיין מדומות.`;
     if (tab && tab.firstChild && tab.firstChild.nodeType === 3) tab.firstChild.textContent = 'חיבורים ';
     // Real data: the practice screen of WuBook (a simulation, not connected) leaves the menu, and
     // on a phone the long sentence gives way to the two short status chips.
@@ -266,6 +267,13 @@ const App = (() => {
     window.addEventListener('unhandledrejection', e => { if (e.reason && e.reason.notConnected) { U.toast(e.reason.message, 'err'); e.preventDefault(); } });
     // Keep the mock-call counter fresh.
     setInterval(() => { const n = document.getElementById('mockcount'); if (n) n.textContent = Store.state.apiLog.length || ''; chanChip(); saveChip(); }, 1500);
+    // Phone menu: "עוד" opens the rest of the screens above the bottom bar; choosing one, or tapping elsewhere, closes it.
+    const nav = document.querySelector('.tabs'), more = document.getElementById('tabmore');
+    const setMore = on => { nav.classList.toggle('open', on); more.setAttribute('aria-expanded', on); };
+    more.addEventListener('click', () => setMore(!nav.classList.contains('open')));
+    nav.addEventListener('click', e => { if (e.target.closest('.tabx a')) setMore(false); });
+    document.addEventListener('pointerdown', e => { if (nav.classList.contains('open') && !e.target.closest('.tabs')) setMore(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && nav.classList.contains('open')) { setMore(false); more.focus(); } });
     // On the real site (a server answered here before) nothing is shown until the server's data arrived:
     // no sample data, and no old copy. Only the preview, which has no server, starts right away.
     const known = Store.known;

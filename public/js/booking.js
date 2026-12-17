@@ -145,7 +145,7 @@ const Booking = (() => {
 
           <section class="card"><h2>${isBlock ? 'סיבת החסימה' : '2. לקוח'}</h2>
             <div class="fgrid">
-              ${inp('guest.name', isBlock ? 'סיבה' : 'שם', 'text', `autocomplete="off"${isBlock || b.guestId ? '' : ' placeholder="שם או טלפון, מחפש גם לקוח קיים"'}`)}
+              ${inp('guest.name', isBlock ? 'סיבה' : 'שם', 'text', `autocomplete="off"${isBlock || b.guestId ? '' : ' placeholder="שם או טלפון" title="מחפש גם לקוח קיים לפי שם או טלפון"'}`)}
               ${isBlock ? '' : `${inp('guest.phone', 'טלפון (וואטסאפ)', 'tel', 'dir="ltr"')}${inp('guest.email', 'אימייל', 'email', 'dir="ltr"').replace('<label>', '<label class="w2">')}${inp('guest.idNo', 'ת״ז או דרכון (לחשבונית)', 'text')}
               <label>שפת הלקוח<select data-k="lang" data-re="1">${opt(LANGS, b.lang || 'he')}</select></label>
               <label class="cl"><input type="checkbox" data-k="vatExempt" data-re="1" ${b.vatExempt ? 'checked' : ''}> תייר, פטור ממע״מ</label>`}
@@ -192,15 +192,15 @@ const Booking = (() => {
             <label class="full">הערות ללקוח<textarea data-k="custNotes" rows="2">${U.esc(b.custNotes || '')}</textarea></label>
           </section>
 
-          <section class="card"><h2>8. תקנון וחתימה</h2>
+          <details class="card fold"><summary><h2>8. תקנון וחתימה${b.signature ? ' <small class="muted">· נחתם</small>' : ''}</h2></summary>
             <div class="fgrid"><label>נוסח התקנון<select id="terms-lang">${opt(LANGS, b.termsLang || b.lang || 'he')}</select></label></div>
             <label class="full">התקנון של ההזמנה הזאת (אפשר לערוך)<textarea id="terms-text" data-k="terms" rows="7" dir="${(b.termsLang || b.lang || 'he') === 'he' ? 'rtl' : 'ltr'}">${U.esc(termsText())}</textarea></label>
             <div class="btns"><button class="ghost" data-terms="restore">שחזור הנוסח המקורי</button></div>
             <p class="muted">נוסח התקנון לדוגמה בלבד.</p>
             <div id="sig-box"></div>
-          </section>
+          </details>
 
-          <section class="card"><h2>9. מידע פנימי</h2>
+          <details class="card fold"${b.notes ? ' open' : ''}><summary><h2>9. מידע פנימי${b.notes ? '' : (b.files || []).length ? ` <small class="muted">· ${(b.files || []).length} קבצים</small>` : ''}</h2></summary>
             <div class="fgrid">
               <label>מקור ההגעה<select data-k="origin"><option value="">לא ידוע</option>${origins.map(o => `<option ${o === b.origin ? 'selected' : ''}>${U.esc(o)}</option>`).join('')}</select></label>
               ${inp('agent', 'סוכן', 'text')}${inp('car', 'מספר רכב (לחניה)', 'text', 'dir="ltr"')}
@@ -208,13 +208,13 @@ const Booking = (() => {
             <label class="full">הערות פנימיות (האורח לא רואה)<textarea data-k="notes" rows="2">${U.esc(b.notes)}</textarea></label>
             ${(b.invoices || []).length ? `<p>מסמכים שהופקו: ${b.invoices.map(i => `${U.esc(DOCS[i.doctype] || 'חשבונית מס/קבלה')} ${U.esc(i.docnum)}`).join(' · ')}</p>` : ''}
             <div id="files-box"></div>
-          </section>
+          </details>
 
 `}
 
           <section class="card tasks-card"><h2>🔔 תזכורות שלי${Tasks.openOf(b).length ? ` <span class="cnt">${Tasks.openOf(b).length}</span>` : ''}</h2><div id="task-box"></div></section>
 
-          ${b.log && b.log.length ? `<section class="card"><h2>יומן פעולות</h2><ul class="log">${b.log.slice().reverse().map(l => `<li><small>${U.esc(l.at)}</small> ${U.esc(l.text)}</li>`).join('')}</ul></section>` : ''}
+          ${b.log && b.log.length ? `<details class="card fold"><summary><h2>יומן פעולות <small class="muted">(${b.log.length})</small></h2></summary><ul class="log">${b.log.slice().reverse().map(l => `<li><small>${U.esc(l.at)}</small> ${U.esc(l.text)}</li>`).join('')}</ul></details>` : ''}
         </div>
 
         <aside class="bkside"><div class="card sticky" id="sum-box"></div></aside>
@@ -394,7 +394,7 @@ const Booking = (() => {
   async function toolAction(a) {
     const b = F, t = Store.totals(b);
     if (a === 'print') return printView();
-    if (a === 'files') { root.querySelector('#files-box').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    if (a === 'files') { const fd = root.querySelector('#files-box').closest('details'); if (fd) fd.open = true; root.querySelector('#files-box').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     if (a === 'checkin' || a === 'checkout') {
       b.status = a === 'checkin' ? 'checkedin' : 'checkedout';
       const stored = Store.get(b.id); if (stored) stored.status = b.status;
@@ -526,6 +526,8 @@ const Booking = (() => {
     const c = box.querySelector('#sig-pad'), ctx = c.getContext('2d');
     const fit = () => { const r = c.getBoundingClientRect(); c.width = r.width * devicePixelRatio; c.height = r.height * devicePixelRatio; ctx.scale(devicePixelRatio, devicePixelRatio); ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.strokeStyle = '#1b2a4a'; };
     requestAnimationFrame(fit);
+    // The terms section starts folded: size the pad again when it is opened.
+    const fold = box.closest('details'); if (fold) fold.addEventListener('toggle', () => { if (fold.open && c.dataset.empty) fit(); });
     let drawing = false; c.dataset.empty = '1';
     const pt = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     c.addEventListener('pointerdown', e => { drawing = true; c.setPointerCapture(e.pointerId); ctx.beginPath(); ctx.moveTo(...pt(e)); });

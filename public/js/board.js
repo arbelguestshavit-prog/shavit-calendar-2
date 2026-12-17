@@ -6,6 +6,20 @@ const Board = (() => {
 
   const label = b => b.kind === 'block' ? U.esc(b.guest.name || 'חסום') :
     `${U.esc(b.guest.name || 'ללא שם')} · ${+b.children ? `${+b.adults}+${+b.children}` : +b.adults}`;
+  // Short names where a bar is narrow: on a phone the first name only ("משפחת כהן" -> "כהן"),
+  // and in the 31-day view a one- or two-night bar shows initials. The full name stays in the tooltip.
+  const isPhone = () => matchMedia('(max-width:600px)').matches;
+  const firstName = n => { const w = String(n).trim().split(/\s+/); return /^משפח(ת|ות)$/.test(w[0]) && w[1] ? w[1] : w[0]; };
+  const initials = n => String(n).trim().split(/\s+/).filter(w => !/^משפח(ת|ות)$/.test(w)).slice(0, 2).map(w => w[0]).join('.') || String(n).slice(0, 2);
+  function shortLabel(b, span) {
+    if (b.kind === 'block') return U.esc(b.guest.name || 'חסום');
+    const n = b.guest.name || 'ללא שם', ppl = +b.children ? `${+b.adults}+${+b.children}` : +b.adults;
+    if (V.days > 7 && span <= 2) return U.esc(initials(n));
+    if (isPhone()) return `${U.esc(firstName(n))}${span >= 2 ? ` · ${ppl}` : ''}`;
+    return label(b);
+  }
+  // On a phone the week view shows 4 days with wider columns, so names fit.
+  const shown = () => V.days === 7 && isPhone() ? 4 : V.days;
   const SRC1 = b => Store.SOURCES[ShavitCore.sourceOf(b)];
   const icon = b => b.kind === 'block' ? '' : `<i class="src s-${ShavitCore.sourceOf(b)}" title="${SRC1(b).label}">${SRC1(b).icon}</i>`;
 
@@ -16,16 +30,16 @@ const Board = (() => {
       if (e <= s) return '';
       const cutS = b.from < first, cutE = U.diff(first, b.to) > n;
       const gst = b.guestId && Store.guest(b.guestId);
-      return `<div class="bar k-${b.kind} s-${b.source}${gst && gst.blacklist ? ' bl' : ''}${b.kind === 'stay' ? ' st-' + b.status : ''}${b.status === 'pending' ? ' pend' : ''}${cutS ? ' cs' : ''}${cutE ? ' ce' : ''}" data-bk="${b.id}" style="grid-column:${s + 2}/${e + 2}" tabindex="0" role="button" title="${U.esc(b.guest.name)} · ${U.dm(b.from)}–${U.dm(b.to)}${gst && gst.blacklist ? ' · ברשימה השחורה' : ''}" aria-label="${b.kind === 'block' ? 'חסימה' : 'הזמנה'} ${U.esc(b.guest.name)} ${U.dm(b.from)} עד ${U.dm(b.to)}">${icon(b)}${gst && gst.blacklist ? '<i class="blm" aria-hidden="true">!</i>' : ''}${gst && gst.vip ? '<i class="vipm" aria-hidden="true">★</i>' : ''}${Tasks.openOf(b).length ? `<i class="tskm" title="תזכורת: ${U.esc(Tasks.openOf(b).map(t => t.text).join(', '))}">🔔</i>` : ''}<span>${label(b)}</span></div>`;
+      return `<div class="bar k-${b.kind} s-${b.source}${gst && gst.blacklist ? ' bl' : ''}${b.kind === 'stay' ? ' st-' + b.status : ''}${b.status === 'pending' ? ' pend' : ''}${cutS ? ' cs' : ''}${cutE ? ' ce' : ''}${e - s === 1 ? ' n1' : ''}" data-bk="${b.id}" style="grid-column:${s + 2}/${e + 2}" tabindex="0" role="button" title="${U.esc(b.guest.name)} · ${U.dm(b.from)}–${U.dm(b.to)}${gst && gst.blacklist ? ' · ברשימה השחורה' : ''}" aria-label="${b.kind === 'block' ? 'חסימה' : 'הזמנה'} ${U.esc(b.guest.name)} ${U.dm(b.from)} עד ${U.dm(b.to)}">${icon(b)}${gst && gst.blacklist ? '<i class="blm" aria-hidden="true">!</i>' : ''}${gst && gst.vip ? '<i class="vipm" aria-hidden="true">★</i>' : ''}${Tasks.openOf(b).length ? `<i class="tskm" title="תזכורת: ${U.esc(Tasks.openOf(b).map(t => t.text).join(', '))}">🔔</i>` : ''}<span>${shortLabel(b, e - s)}</span></div>`;
     }).join('');
   }
 
   function render() {
     closePop();
     if (V.view === 'month') return renderMonth();
-    const days = U.range(V.start, V.days), t = U.today();
+    const days = U.range(V.start, shown()), t = U.today();
     const S = Store.state;
-    const cols = `style="--n:${V.days}"`;
+    const cols = `style="--n:${days.length}"`;
     const head = days.map((d, i) => {
       const h = U.holiday(d);
       return `<div class="bh${d === t ? ' today' : ''}${U.dow(d) >= 5 ? ' we' : ''}" style="grid-column:${i + 2}"><b>${V.days > 7 ? U.DAYS_SHORT[U.dow(d)] + ' ' + U.dm(d) : U.dayLabel(d)}</b>${d === t || h ? `<small>${[d === t ? 'היום' : '', h].filter(Boolean).join(' · ')}</small>` : ''}</div>`;
@@ -54,24 +68,24 @@ const Board = (() => {
       <div class="toolbar">
         <button class="pri" data-nav="0">היום</button>
         <div class="nav">
-          <button data-nav="-1">${V.days > 7 ? 'חודש קודם' : 'שבוע קודם'}</button>
+          <button data-nav="-1">${V.days > 7 ? 'חודש קודם' : shown() < 7 ? `${shown()} ימים אחורה` : 'שבוע קודם'}</button>
           <label class="range"><span>${U.DAYS[U.dow(days[0])]} ${U.dm(days[0])} עד ${U.DAYS[U.dow(days.at(-1))]} ${U.dmy(days.at(-1))}</span><input type="date" id="b-start" value="${V.start}" aria-label="מתאריך"></label>
-          <button data-nav="1">${V.days > 7 ? 'חודש הבא' : 'שבוע הבא'}</button>
+          <button data-nav="1">${V.days > 7 ? 'חודש הבא' : shown() < 7 ? `${shown()} ימים קדימה` : 'שבוע הבא'}</button>
         </div>
         <div class="seg" role="group" aria-label="טווח">
-          <button data-days="7" class="${V.days === 7 ? 'on' : ''}">7 ימים</button>
+          <button data-days="7" class="${V.days === 7 ? 'on' : ''}">${shown() < 7 ? shown() : 7} ימים</button>
           <button data-days="31" class="${V.days === 31 ? 'on' : ''}">31 ימים</button>
         </div>
         <button class="save" data-new="1">+ הזמנה חדשה</button>
       </div>
       ${Tasks.panel()}
       ${(() => { const ob = S.bookings.filter(b => b.overbooked && !b.unit && Store.active(b)); return ob.length ? `<p class="msg err big" role="alert">⚠ התנגשות: ${ob.length} הזמנות מהערוץ נכנסו על יחידה תפוסה ולא דרסו אותה. הן בחניה: ${ob.map(b => `<a href="#booking-${b.id}">${U.esc(b.guest.name)} ${U.dm(b.from)} (רצו יחידה ${b.overbooked.wanted})</a>`).join(', ')}</p>` : ''; })()}
-      <div class="park" data-park="1">
+      <div class="park${parked.length ? '' : ' slim'}" data-park="1">
         <b>הזמנה חונה</b>
         <div class="pchips">${parked.length ? parked.map(b => `<div class="bar chip s-${b.source}" data-bk="${b.id}" tabindex="0" role="button">${icon(b)}<span>${label(b)} · ${U.dm(b.from)} עד ${U.dm(b.to)}</span></div>`).join('') : '<span class="muted">אין הזמנות בחניה</span>'}</div>
         <span class="hint">גוררים לכאן הזמנה בזמן החלפת חדרים, ואחר כך גוררים אותה ליחידה שהתפנתה</span>
       </div>
-      <div class="scroll bwrap" id="bwrap"><div class="board ${V.days > 7 ? 'wide' : ''}">
+      <div class="scroll bwrap" id="bwrap"><div class="board ${V.days > 7 ? 'wide' : ''}" style="--n:${days.length}">
         <div class="brow head" ${cols}><div class="lab">יחידה</div>${head}</div>
         ${unitRows}
         <div class="brow stats wrow" ${cols}><div class="lab"><b>כל המתחם</b><small>בוקינג/Airbnb: פתוח רק כשכל 7 פנויות</small></div>${whole}</div>
@@ -247,7 +261,7 @@ const Board = (() => {
         if (b.dataset.view) { V.view = b.dataset.view; if (V.view === 'board') V.start = V.sel || V.start; else { V.month = V.start.slice(0, 7); V.sel = V.start; } render(); return; }
         if (b.dataset.mnav) { V.month = b.dataset.mnav === '0' ? U.today().slice(0, 7) : addMonth(V.month, +b.dataset.mnav); V.sel = b.dataset.mnav === '0' ? U.today() : V.month + '-01'; renderMonth(); return; }
         if (b.dataset.newat) { const [u, d] = b.dataset.newat.split('|'); App.newBooking({ unit: +u, from: d, to: U.add(d, 1) }); return; }
-        if (b.dataset.nav) { V.start = b.dataset.nav === '0' ? U.today() : U.add(V.start, +b.dataset.nav * V.days); render(); }
+        if (b.dataset.nav) { V.start = b.dataset.nav === '0' ? U.today() : U.add(V.start, +b.dataset.nav * shown()); render(); }
         else if (b.dataset.days) { V.days = +b.dataset.days; render(); }
         else if (b.dataset.new) App.go('booking-new');
         else if (b.dataset.meal) App.newBooking({ kind: 'meal', unit: null, from: V.start, to: U.add(V.start, 1), adults: 2, addons: [Store.addonLine(Store.catalog().find(a => a.id === 'breakfast') || Store.catalog()[0], { kind: 'meal', adults: 2, children: 0 })] });
@@ -258,6 +272,8 @@ const Board = (() => {
       if (c && !drag) App.newBooking({ unit: +c.dataset.u, from: c.dataset.d, to: U.add(c.dataset.d, 1) });
     });
     root.addEventListener('keydown', e => { const bar = e.target.closest('.bar'); if (bar && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); showPop(bar.dataset.bk, bar); } });
+    // Turning the phone (or resizing) across the phone width redraws with the right number of days.
+    matchMedia('(max-width:600px)').addEventListener('change', () => { if (root && root.isConnected && !root.closest('[hidden]') && V.view !== 'month') render(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && pop) { const el = pop.anchor; closePop(); if (el && el.isConnected) el.focus(); } });
     document.addEventListener('pointerdown', e => { if (pop && !e.target.closest('.pop') && !e.target.closest('.bar') && !e.target.closest('dialog')) closePop(); });
     root.addEventListener('change', e => {
@@ -291,14 +307,17 @@ const Board = (() => {
         ${b.notes ? `<dt>הערות</dt><dd>${U.esc(b.notes)}</dd>` : ''}
       </dl>
       <label class="pst">סטטוס<select id="pop-st">${Object.entries(ST).map(([k, v]) => `<option value="${k}" ${k === b.status ? 'selected' : ''}>${U.esc(v)}</option>`).join('')}</select></label>
-      <div class="btns">
+      <div class="btns pmain">
         <button class="pri" data-pop="open">פתיחת ההזמנה</button>
         <button data-pop="pay">תשלום</button>
-        ${b.kind !== 'block' && Store.waLink(b) ? `<a class="btn wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b))}">וואטסאפ</a><a class="btn wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b, Store.confirmText(b)))}">אישור בוואטסאפ</a>` : ''}
+        ${Store.waLink(b) ? `<a class="btn wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b))}">וואטסאפ</a>` : ''}
+      </div>
+      <details class="pmore"><summary>עוד פעולות</summary><div class="btns">
         ${b.status === 'checkedin' ? '<button data-pop="checkout">צ׳ק אאוט</button>' : b.status !== 'checkedout' && b.status !== 'cancelled' ? '<button data-pop="checkin">צ׳ק אין</button>' : ''}
+        ${Store.waLink(b) ? `<a class="btn wa" target="_blank" rel="noopener" href="${U.esc(Store.waLink(b, Store.confirmText(b)))}">אישור בוואטסאפ</a>` : ''}
         ${b.guestId ? '<button data-pop="client">כרטיס לקוח</button>' : ''}
-        ${b.status !== 'cancelled' ? '<button class="danger" data-pop="cancel">ביטול</button>' : ''}
-      </div>`;
+        ${b.status !== 'cancelled' ? '<button class="danger" data-pop="cancel">ביטול ההזמנה</button>' : ''}
+      </div></details>`;
     document.body.appendChild(el);
     const r = anchor.getBoundingClientRect(), w = Math.min(340, innerWidth - 16);
     el.style.width = w + 'px';
