@@ -138,7 +138,7 @@ const Pay = (() => {
             <label class="wide">כרטיס<select id="c-card">${cs.map(c => `<option value="${c.id}">•••• ${U.esc(c.last4)} ${U.esc(c.holder || '')}</option>`).join('')}<option value="new">כרטיס חדש</option></select></label>
           </div>
           ${quick(b, 'c-amt')}
-          ${demoMode() ? '<label class="chk"><input type="checkbox" id="c-save" checked><span>לשמור את הכרטיס החדש, כדי לחייב בו את היתרה אחר כך</span></label>' : ''}
+          ${demoMode() ? `<label class="chk" id="c-savel" ${cs.length ? 'hidden' : ''}><input type="checkbox" id="c-save" checked><span>לשמור את הכרטיס החדש, כדי לחייב בו את היתרה אחר כך</span></label>` : ''}
           <div class="btns"><button class="pri" data-x="charge">חיוב</button></div>
           <div id="c-out"></div>
         </section>`,
@@ -213,8 +213,8 @@ const Pay = (() => {
       <section class="card"><h2>כרטיסים שמורים</h2>
         ${PR ? '<div class="btns"><button class="sm" data-x="samplecard">הוספת כרטיס דוגמה שמור</button></div>' : ''}
         ${cs.length ? `<div class="scroll"><table class="ptab stack"><thead><tr><th>כרטיס</th><th>בעל הכרטיס</th><th>תוקף</th><th>נשמר</th><th>פעולות</th></tr></thead><tbody>
-          ${cs.map(c => `<tr><td>${U.esc(c.brand || '')} •••• ${U.esc(c.last4)}${c.guarantee ? ' <small>(ביטחון)</small>' : ''}</td><td>${U.esc(c.holder || b.guest.name)}${openHolds(b).filter(h => h.last4 === c.last4).map(h => `<div class="holdrow"><span class="tag pend">מסגרת תפוסה ${U.money(h.amount)}</span><button class="sm" data-hold="capture" data-id="${h.id}">חיוב מהמסגרת</button><button class="sm ghost" data-hold="release" data-id="${h.id}">שחרור</button></div>`).join('')}${c.idNo ? ` <small>ת״ז ${U.esc(c.idNo)}</small>` : ''}</td><td dir="ltr">${U.esc(String(c.exp || '').replace(/^(\d\d)(\d\d)$/, '$1/$2'))}</td><td>${U.esc(c.at || '')}</td>
-            <td class="btns"><button class="sm" data-card="charge" data-id="${c.id}">חיוב</button><button class="sm" data-card="hold" data-id="${c.id}">תפיסת מסגרת</button><button class="sm ghost" data-card="refund" data-id="${c.id}">זיכוי</button>${c.guarantee ? '' : `<button class="sm ghost" data-card="del" data-id="${c.id}">מחיקה</button>`}</td></tr>`).join('')}
+          ${cs.map(c => `<tr><td>${U.esc(c.brand || '')} •••• ${U.esc(c.last4)}${c.guarantee ? ' <small>(ביטחון)</small>' : ''}</td><td>${U.esc(c.holder || b.guest.name)}${c.idNo ? ` <small>ת״ז ${U.esc(c.idNo)}</small>` : ''}</td><td dir="ltr">${U.esc(String(c.exp || '').replace(/^(\d\d)(\d\d)$/, '$1/$2'))}</td><td>${U.esc(c.at || '')}</td>
+            <td class="btns"><button class="sm" data-card="charge" data-id="${c.id}">חיוב</button><button class="sm" data-card="hold" data-id="${c.id}">תפיסת מסגרת</button><button class="sm ghost" data-card="refund" data-id="${c.id}">זיכוי</button>${c.guarantee ? '' : `<button class="sm ghost" data-card="del" data-id="${c.id}">מחיקה</button>`}</td></tr>${openHolds(b).filter(h => h.last4 === c.last4).map(h => `<tr class="holdtr"><td colspan="5"><div class="holdrow"><span class="tag pend">מסגרת תפוסה ${U.money(h.amount)} בכרטיס •••• ${U.esc(c.last4)}</span><span class="btns"><button class="sm" data-hold="capture" data-id="${h.id}">חיוב מהמסגרת</button><button class="sm ghost" data-hold="release" data-id="${h.id}">שחרור</button></span></div></td></tr>`).join('')}`).join('')}
         </tbody></table></div>` : '<p class="muted">אין כרטיסים שמורים. אפשר לשמור כרטיס ב״אימות ושמירת אשראי״ או לבקש מהאורח כרטיס לביטחון.</p>'}
       </section>
 
@@ -224,10 +224,10 @@ const Pay = (() => {
       </section>
 
       <section class="card"><h2>תשלומים ומסמכים</h2>
-        ${(() => { const pl = pendingIdx(b); return pl.length ? `<div class="pendbar"><span><b>${pl.length}</b> תשלומים (${U.money(pl.reduce((x, i) => x + b.payments[i].amount, 0))}) מחכים לחשבונית</span><button class="pri" data-x="docall">הפק חשבונית אחת על כל הממתינים</button></div>` : ''; })()}
+        ${(() => { const pl = pendingIdx(b); return pl.length ? `<div class="pendbar"><span><b>${pl.length}</b> תשלומים (${U.money(pl.reduce((x, i) => x + net(b, i), 0))}) מחכים לחשבונית</span><button class="pri" data-x="docall">הפק חשבונית אחת על כל הממתינים</button></div>` : ''; })()}
         ${b.payments.length ? `<div class="scroll"><table class="ptab stack"><thead><tr><th>תאריך</th><th>סכום</th><th>אמצעי</th><th>אסמכתא</th><th>מסמך</th><th></th></tr></thead><tbody>
           ${b.payments.map((p, i) => { const inv = docOf(b, i), orig = p.of && b.payments.find(x => x.id === p.of), left = refundable(b, p); return `<tr><td>${U.esc(p.at)}</td><td class="${p.amount < 0 ? 'bad' : ''}">${U.money(p.amount)}${p.currency && p.currency !== 'ILS' ? ` <small>(${SYM[p.currency]}${p.orig} × ${p.rate})</small>` : ''}${p.payments > 1 ? ` <small>${p.payments} תשלומים</small>` : ''}${p.amount > 0 && left < p.amount ? ` <small class="bad">${left <= 0 ? 'הוחזר במלואו' : `הוחזרו ${U.money(p.amount - left)} מתוך ${U.money(p.amount)}`}</small>` : ''}</td><td>${U.esc(p.method)}${orig ? ` <small>על התשלום מ-${U.esc(orig.at)}</small>` : ''}${p.note ? `<small class="muted">${U.esc(p.note)}</small>` : ''}</td><td dir="ltr">${U.esc(p.ref || '')}</td>
-            <td>${inv && swappedOf(b, inv) ? `<small>${U.esc(DOCS[swappedOf(b, inv).doctype])} ${U.esc(swappedOf(b, inv).docnum)} בוטלה, הוחלפה ב${U.esc(DOCS[inv.doctype])} ${U.esc(inv.docnum)}</small> ` : ''}${inv ? (inv.practice ? `<button class="sm" data-x="pdoc" data-id="${inv.id}">${U.esc(DOCS[inv.doctype] || DOCS.invrec)} ${U.esc(inv.docnum)}</button>` : `${U.esc(DOCS[inv.doctype] || DOCS.invrec)} ${U.esc(inv.docnum)}`) : p.docPending && p.amount > 0 ? `<span class="tag pend">ממתין לחשבונית</span> <button class="sm" data-x="docone" data-i="${i}">הפקה</button>` : ''}</td>
+            <td>${rcptOf(b, i) && inv && inv.receipts ? `<button class="sm ghost" data-x="pdoc" data-id="${rcptOf(b, i).id}">${DOCS.receipt} ${U.esc(rcptOf(b, i).docnum)}</button> ` : ''}${inv && swappedOf(b, inv) ? `<small>${U.esc(DOCS[swappedOf(b, inv).doctype])} ${U.esc(swappedOf(b, inv).docnum)} בוטלה, הוחלפה ב${U.esc(DOCS[inv.doctype])} ${U.esc(inv.docnum)}</small> ` : ''}${inv ? (inv.practice ? `<button class="sm" data-x="pdoc" data-id="${inv.id}">${U.esc(DOCS[inv.doctype] || DOCS.invrec)} ${U.esc(inv.docnum)}</button>` : `${U.esc(DOCS[inv.doctype] || DOCS.invrec)} ${U.esc(inv.docnum)}`) : p.docPending && p.amount > 0 ? `<span class="tag pend">ממתין לחשבונית</span> <button class="sm" data-x="docone" data-i="${i}">הפקה</button>` : ''}</td>
             <td class="btns">${p.docPending && !inv && p.amount > 0 && !isTerminal(p) ? `<button class="sm" data-x="pedit" data-i="${i}">עריכה</button><button class="sm ghost" data-x="pdel" data-i="${i}">מחיקה</button>` : p.amount > 0 && left > 0 ? `<button class="sm ghost" data-x="refund" data-i="${i}">${isTerminal(p) ? 'ביטול עסקה / זיכוי' : 'ביטול / החזר'}</button>${inv && inv.doctype !== 'refund' && demoMode() ? `<button class="sm ghost" data-x="swap" data-i="${i}">החלפת חשבונית (הכסף נשאר)</button>` : ''}` : p.amount > 0 && left <= 0 ? '<small class="muted">הוחזר / בוטל</small>' : ''}</td></tr>`; }).join('')}
         </tbody></table></div>` : '<p class="muted">עוד לא נרשמו תשלומים.</p>'}
         ${b.invoices.filter(v => v.practice || !Mock.off).length ? `<div class="docsum"><b>מסמכי ההזמנה:</b> ${b.invoices.map(v => `${v.practice ? `<button class="sm" data-x="pdoc" data-id="${v.id}">` : '<span>'}${U.esc(DOCS[v.doctype] || DOCS.invrec)} ${U.esc(v.docnum)} · ${U.money((v.doctype === 'refund' ? -1 : 1) * (v.amount || 0))}${v.cancelledBy ? ' (בוטלה)' : v.cancels ? ' (ביטול)' : ''}${v.practice ? '</button>' : '</span>'}`).join(' ')}
@@ -275,7 +275,7 @@ const Pay = (() => {
      practice and demo; with real data nothing waits, as before, until iCount is really connected. */
   // A charge that went through the card terminal (Z-Credit): it can only be cancelled by a refund to the card.
   const isTerminal = p => p && p.amount > 0 && /^ZC-/.test(p.ref || '') && /אשראי/.test(p.method);
-  const docOf = (b, i) => (b.invoices || []).find(x => !x.cancelledBy && (x.pay === i || (x.pays || []).includes(i)));
+  const docOf = (b, i) => (b.invoices || []).find(x => !x.cancelledBy && !isRcpt(x) && (x.pay === i || (x.pays || []).includes(i)));
   // The cancelled document a replacement took over from (for the row label).
   const swappedOf = (b, inv) => inv && inv.replaces && (b.invoices || []).find(x => x.id === inv.replaces);
   const pendingIdx = b => (b.payments || []).map((_, i) => i).filter(i => b.payments[i].docPending && b.payments[i].amount > 0 && !docOf(b, i) && refundable(b, b.payments[i]) > 0);
@@ -284,8 +284,17 @@ const Pay = (() => {
   const dayOf = p => p.day || (m => m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : U.today())(String(p.at || '').match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/));
   const LINES = { cash: 'מזומן', cc: 'כרטיס אשראי', bank: 'העברה בנקאית', cheque: 'צ׳ק', bit: 'ביט', other: 'אחר' };
   const lineOf = p => /אשראי/.test(p.method) ? 'cc' : /העברה/.test(p.method) ? 'bank' : /צ.ק/.test(p.method) ? 'cheque' : /ביט/.test(p.method) ? 'bit' : /מזומן/.test(p.method) ? 'cash' : 'other';
+  /* iCount's חשבונית מס/קבלה has one credit-card slot and one bank-transfer slot. SPLIT_CC 'receipts':
+     when the ticked payments hold more than one of either, one חשבונית מס on the whole sum is issued,
+     with a קבלה for each card charge / transfer (and one קבלה for the cash, Bit and cheques), each
+     based on that invoice. 'wait' = the old rule, a second card waits for a document of its own. */
+  const SPLIT_CC = 'receipts';
+  const isRcpt = v => v.doctype === 'receipt' && !!v.basedOn; // a receipt under a split invoice: no amount of its own in the totals
+  const needSplit = (b, idx) => ['cc', 'bank'].some(k => idx.filter(i => lineOf(b.payments[i]) === k).length > 1);
+  const rcptOf = (b, i) => (b.invoices || []).find(x => isRcpt(x) && !x.cancelledBy && (x.pays || []).includes(i));
   // Payments that cannot share one document: a second card (or bank transfer) has no slot.
   function slotClash(b, idx) {
+    if (SPLIT_CC === 'receipts') return '';
     const n = k => idx.filter(i => lineOf(b.payments[i]) === k).length;
     return n('cc') > 1 ? 'במסמך אחד יש מקום לחיוב אשראי אחד בלבד. הורידו את הסימון מאחד הכרטיסים: הוא יחכה לחשבונית משלו.'
       : n('bank') > 1 ? 'במסמך אחד יש מקום להעברה בנקאית אחת בלבד. הורידו את הסימון מאחת ההעברות: היא תחכה לחשבונית משלה.' : '';
@@ -301,26 +310,39 @@ const Pay = (() => {
     return out;
   }
   // Documents before this one on the same booking (for "שולם קודם").
-  const docsBefore = (b, inv) => (b.invoices || []).slice(0, b.invoices.indexOf(inv)).filter(x => x.amount > 0 && !x.cancelledBy && !x.cancels); // a replaced invoice and its credit note cancel out
-  const signed = v => (v.doctype === 'refund' ? -1 : 1) * (v.amount || 0);
+  const docsBefore = (b, inv) => (b.invoices || []).slice(0, b.invoices.indexOf(inv)).filter(x => x.amount > 0 && !x.cancelledBy && !x.cancels && !isRcpt(x)); // a replaced invoice and its credit note cancel out
+  const signed = v => isRcpt(v) ? 0 : (v.doctype === 'refund' ? -1 : 1) * (v.amount || 0);
   async function issueDoc(b, idx, o = {}) {
     if (!idx.length || (Mock.off && !PR)) return null;
     const clash = slotClash(b, idx); if (clash) throw new Error(clash);
-    const invoiced = (b.invoices || []).reduce((t, v) => t + (v.doctype === 'refund' ? -1 : 1) * (v.amount || 0), 0);
+    const invoiced = (b.invoices || []).reduce((t, v) => t + signed(v), 0);
     if (invoiced + idx.reduce((t, i) => t + net(b, i), 0) > Store.totals(b).total && !o.overOk) throw new Error(`החשבוניות יעברו את סכום ההזמנה (${U.money(Store.totals(b).total)}). קודם מחזירים לאורח את תשלום היתר, ורק אז מפיקים.`);
-    const amount = idx.reduce((t, i) => t + net(b, i), 0), lines = docLines(b, idx);
-    const base = { id: U.uid('i'), pay: idx[0], pays: idx.slice(), doctype: 'invrec', amount, lines, at: U.now(), toName: o.toName || b.guest.name || '', idNo: o.idNo || '',
+    const amount = idx.reduce((t, i) => t + net(b, i), 0), lines = docLines(b, idx), split = needSplit(b, idx);
+    const base = { id: U.uid('i'), pay: idx[0], pays: idx.slice(), doctype: split ? 'invoice' : 'invrec', amount, lines, at: U.now(), toName: o.toName || b.guest.name || '', idNo: o.idNo || '',
       description: `תשלום על חשבון הזמנה${b.num ? ' מס׳ ' + b.num : ''}: ${b.kind === 'stay' ? `לינה בצימרים שביט ${U.dm(b.from)} עד ${U.dm(b.to)}${b.unit ? ` · יחידה ${b.unit}` : ''}` : 'צימרים שביט'} (סה״כ ההזמנה ${U.money(Store.totals(b).total)})`,
       method: lines.map(l => LINES[l.k]).join(' + '), last4: (lines.find(l => l.k === 'cc') || {}).last4 || '', payments: 1 };
-    let inv;
-    if (PR && b === B) inv = Object.assign(base, { docnum: 'תרגול-' + (++PR.docs), url: '', practice: true });
-    else {
-      const r = await M().icount.createDoc(b, amount, base.method, { doctype: 'invrec', toName: base.toName, idNo: base.idNo, lines });
-      inv = Object.assign(base, { docnum: r.docnum, url: r.doc_url, practice: !!PR });
-    }
+    const mk = async (o2, extra) => {
+      if (PR && b === B) return Object.assign(o2, { docnum: 'תרגול-' + (++PR.docs), url: '', practice: true });
+      const r = await M().icount.createDoc(b, o2.amount, o2.method, Object.assign({ doctype: o2.doctype, toName: o2.toName, idNo: o2.idNo, lines: o2.lines }, extra));
+      return Object.assign(o2, { docnum: r.docnum, url: r.doc_url, practice: !!PR });
+    };
+    const inv = await mk(base, {});
     (b.invoices ||= []).push(inv);
+    if (split) {
+      // Receipts: each card charge and each transfer on its own, everything else together.
+      const groups = [], rest = [];
+      for (const i of idx) (['cc', 'bank'].includes(lineOf(b.payments[i])) ? groups.push([i]) : rest.push(i));
+      if (rest.length) groups.unshift(rest);
+      inv.receipts = [];
+      for (const g of groups) {
+        const ls = docLines(b, g), sum = g.reduce((t, i) => t + net(b, i), 0);
+        const rc = await mk({ id: U.uid('i'), pay: g[0], pays: g.slice(), doctype: 'receipt', amount: sum, lines: ls, at: U.now(), toName: base.toName, idNo: base.idNo, basedOn: inv.id, refDoc: inv.docnum,
+          description: `קבלה עבור ${DOCS.invoice} ${inv.docnum}`, method: ls.map(l => LINES[l.k]).join(' + '), last4: (ls.find(l => l.k === 'cc') || {}).last4 || '', payments: 1 }, { basedOn: { doctype: 'invoice', docnum: inv.docnum } });
+        b.invoices.push(rc); inv.receipts.push(rc.id);
+      }
+    }
     for (const i of idx) b.payments[i].docPending = false;
-    b.log.push({ at: U.now(), text: `${PR ? '"נשלח" ל-iCount והתקבלה' : 'הופקה'} ${DOCS.invrec} ${inv.docnum} על ${idx.length > 1 ? `${idx.length} תשלומים, ` : ''}${U.money(amount)} (${PR ? 'תרגול' : 'מדומה'})` });
+    b.log.push({ at: U.now(), text: `${PR ? '"נשלח" ל-iCount והתקבלה' : 'הופקה'} ${DOCS[inv.doctype]} ${inv.docnum} על ${idx.length > 1 ? `${idx.length} תשלומים, ` : ''}${U.money(amount)}${split ? ` וקבלות ${inv.receipts.map(id => b.invoices.find(x => x.id === id).docnum).join(', ')}` : ''} (${PR ? 'תרגול' : 'מדומה'})` });
     return inv;
   }
   // A payment the manager recorded: waits for its document (practice and demo).
@@ -353,7 +375,7 @@ const Pay = (() => {
       if (d.dataset.dc === 'wait') { box.outerHTML = '<div class="docbox"><span class="tag pend">ממתין לחשבונית</span> אפשר להפיק אחר כך, גם יחד עם תשלומים נוספים.</div>'; persist(); return; }
       try {
         const inv = await issueDoc(B, [i], { toName: box.querySelector('.db-to').value.trim(), idNo: box.querySelector('.db-id').value.trim() });
-        box.outerHTML = docBox(i); persist(); if (inv) toast(`הופקה ${DOCS.invrec} ${inv.docnum}`, 'ok');
+        box.outerHTML = docBox(i); persist(); if (inv) toast(`הופקה ${DOCS[inv.doctype]} ${inv.docnum}`, 'ok');
       } catch (err) { toast(err.message, 'err'); }
     });
   }
@@ -502,7 +524,7 @@ const Pay = (() => {
     const left = Math.max(0, t.balance), saved = Store.cards(b).find(c => c.last4 === last4);
     const btns = [];
     if (left > 0) {
-      btns.push({ label: `לחייב עכשיו את היתרה (${U.money(left)})`, cls: 'pri', fn: () => { NEXT = left; PANEL = 'charge'; render(); return true; } });
+      btns.push({ label: `לחייב עכשיו את היתרה (${U.money(left)})`, cls: docBox(i) ? '' : 'pri', fn: () => { NEXT = left; PANEL = 'charge'; render(); return true; } });
       btns.push({ label: 'לשלוח לאורח בקשת תשלום ליתרה', fn: () => { NEXT = left; PANEL = 'request'; render(); return true; } });
       if (saved) btns.push({ label: 'לחייב את היתרה בכרטיס השמור בתאריך…', fn: () => { scheduleDialog(saved, left); return true; } });
       btns.push({ label: 'היתרה תשולם בהגעה', fn: () => { b.balanceOnArrival = true; persist(`נקבע: היתרה ${U.money(left)} תשולם בהגעה`); return true; } });
@@ -510,7 +532,7 @@ const Pay = (() => {
     const dl = dialog('החיוב עבר', `<p class="msg ok big">חויבו ${U.money(amount)}${n > 1 ? ` ב-${n} תשלומים` : ''} בכרטיס •••• ${U.esc(last4)}. אסמכתא <bdi dir="ltr">${U.esc(ref)}</bdi>.</p>
       ${docBox(i) || (inv ? `<p>חזר מ-iCount: <b>${U.esc(DOCS[inv.doctype])} ${U.esc(inv.docnum)}</b></p>` : '<p class="muted">לא הופק מסמך לתשלום הזה.</p>')}
       ${bigLeft(b)}
-      ${left > 0 ? `<p>${t.depositDue > 0 ? `<b>שימו לב:</b> עוד חסרים ${U.money(t.depositDue)} כדי להגיע למקדמה (${b.depositPct || 0}%).` : 'המקדמה שולמה.'} מה עושים עם היתרה?</p>` : `<p class="msg ${t.balance < 0 ? 'err' : 'ok'}">${leftText(b)}.</p>`}`, btns);
+      ${left > 0 ? `<p>${t.depositDue > 0 ? `<b>שימו לב:</b> עוד חסרים ${U.money(t.depositDue)} כדי להגיע למקדמה (${b.depositPct || 0}%). ` : t.deposit > 0 ? 'המקדמה שולמה. ' : ''}מה עושים עם היתרה?</p>` : `<p class="msg ${t.balance < 0 ? 'err' : 'ok'}">${leftText(b)}.</p>`}`, btns);
     wireDocBox(dl);
   }
   // A charge of the balance on a saved card on a chosen day (practice and demo only).
@@ -530,7 +552,7 @@ const Pay = (() => {
   /* Cancel a payment recorded by mistake, or give money back to the guest. Always a new minus line
      (the original stays, so the history is clear), with a credit note (חשבונית זיכוי) when the
      payment had a document. Card refunds go through Z-Credit only in practice and demo for now. */
-  function refundDialog(i) {
+  function refundDialog(i, amt0) {
     const b = B, p = b.payments[i]; if (!p) return;
     p.id ||= U.uid('p');
     const left = refundable(b, p), inv0 = docOf(b, i), real = Mock.off && !PR;
@@ -541,7 +563,7 @@ const Pay = (() => {
     const dl = dialog('ביטול או החזר של תשלום', `<p>התשלום: <b>${U.money(p.amount)}</b> ב${U.esc(p.method)} מ-${U.esc(p.at)}${inv ? ` · ${U.esc(DOCS[inv.doctype])} ${U.esc(inv.docnum)}` : ''}${left < p.amount ? ` · כבר הוחזרו ${U.money(p.amount - left)}` : ''}</p>
       <div class="fgrid">
         <label class="wide">מה קרה<select id="rf-kind"><option value="refund">${term ? 'ביטול עסקה / זיכוי לכרטיס' : 'מחזירים כסף לאורח (החזר / זיכוי)'}</option>${term ? '' : '<option value="void">התשלום נרשם בטעות (לא התקבל כסף)</option>'}</select></label>
-        <label>סכום (₪)<input type="number" id="rf-amt" value="${left}" max="${left}"></label>
+        <label>סכום (₪)<input type="number" id="rf-amt" value="${amt0 > 0 ? Math.min(amt0, left) : left}" max="${left}" step="0.01"></label>
         <label id="rf-wayl">איך מחזירים<select id="rf-way">${opt(ways, card ? 'card' : p.method)}</select></label>
         <label>מסמך<select id="rf-doc">${opt(inv || !real ? { refund: DOCS.refund, none: DOCS.none } : { none: DOCS.none }, inv ? 'refund' : 'none')}</select></label>
         <label class="full">סיבה (נשמרת בהזמנה)<input id="rf-why" placeholder="למשל: ביטול לילה, נרשם פעמיים"></label>
@@ -581,9 +603,9 @@ const Pay = (() => {
   function swapDialog(i) {
     const b = B, p = b.payments[i], inv = docOf(b, i); if (!p || !inv || inv.doctype === 'refund') return;
     const idx = (inv.pays && inv.pays.length ? inv.pays : [inv.pay]), money = idx.reduce((t, k) => t + net(b, k), 0);
-    const exempt0 = inv.vatExempt != null ? !!inv.vatExempt : !!b.vatExempt;
+    const NEWT = inv.doctype === 'invoice' ? 'invoice' : SWAP_NEW, exempt0 = inv.vatExempt != null ? !!inv.vatExempt : !!b.vatExempt;
     const dl = dialog('החלפת חשבונית (הכסף נשאר)', `<p>החשבונית הקיימת: <b>${U.esc(DOCS[inv.doctype])} ${U.esc(inv.docnum)}</b> מ-${U.esc(inv.at)} · ${U.money(inv.amount)} · על שם ${U.esc(inv.toName || '')}${inv.idNo ? ` · ת״ז/ח״פ ${U.esc(inv.idNo)}` : ''}${inv.practice ? ` <button type="button" class="sm" data-pdoc="${inv.id}">לצפייה</button>` : ''}</p>
-      <p class="muted">יופקו חשבונית זיכוי מלאה על ${U.esc(DOCS[inv.doctype])} ${U.esc(inv.docnum)} ו${U.esc(DOCS[SWAP_NEW])} חדשה על אותו תשלום ואותה אסמכתא. הכרטיס לא מזוכה, ״שולם״ ו״נותר״ לא משתנים.</p>
+      <p class="muted">יופקו חשבונית זיכוי מלאה על ${U.esc(DOCS[inv.doctype])} ${U.esc(inv.docnum)} ו${U.esc(DOCS[NEWT])} חדשה על אותו תשלום ואותה אסמכתא. הכרטיס לא מזוכה, ״שולם״ ו״נותר״ לא משתנים.</p>
       <div class="fgrid">
         <label>על שם<input id="sw-name" value="${U.esc(inv.toName || b.guest.name || '')}"></label>
         <label>ת״ז / ח״פ<input id="sw-id" value="${U.esc(inv.idNo || '')}" inputmode="numeric"></label>
@@ -602,11 +624,11 @@ const Pay = (() => {
           const r = await M().icount.createDoc(b, amount, extra.method || '', { doctype, toName: extra.toName, idNo: extra.idNo, lines: extra.lines });
           return Object.assign({ id: U.uid('i'), doctype, amount, at: U.now(), docnum: r.docnum, url: r.doc_url, practice: !!PR }, extra);
         };
-        const lines = SWAP_NEW === 'invrec' ? (inv.lines ? inv.lines.map(l => Object.assign({}, l, { sum: Math.round(l.sum * amt / inv.amount * 100) / 100 })) : null) : null;
+        const lines = NEWT === 'invrec' ? (inv.lines ? inv.lines.map(l => Object.assign({}, l, { sum: Math.round(l.sum * amt / inv.amount * 100) / 100 })) : null) : null;
         if (lines && lines.length) { const d = Math.round((amt - lines.reduce((t, l) => t + l.sum, 0)) * 100) / 100; lines[lines.length - 1].sum += d; }
         const cn = await mk('refund', inv.amount, { pay: -1, pays: [], refDoc: inv.docnum, toName: inv.toName, idNo: inv.idNo, vatExempt: inv.vatExempt, method: inv.method, last4: inv.last4, payments: inv.payments,
-          description: SWAP_NEW === 'invrec' ? `ביטול מלא של ${DOCS[inv.doctype]} ${inv.docnum} (החלפת חשבונית, הכסף נשאר)` : `זיכוי חלק החשבונית של ${DOCS[inv.doctype]} ${inv.docnum} (החלפת חשבונית, הקבלה נשארת)` });
-        const nw = await mk(SWAP_NEW, amt, { pay: inv.pay, pays: idx.slice(), lines, toName, idNo, vatExempt, description, replaces: inv.id, refDoc: SWAP_NEW === 'invoice' ? inv.docnum : '', method: inv.method, last4: inv.last4, payments: inv.payments });
+          description: NEWT === 'invrec' ? `ביטול מלא של ${DOCS[inv.doctype]} ${inv.docnum} (החלפת חשבונית, הכסף נשאר)` : `זיכוי חלק החשבונית של ${DOCS[inv.doctype]} ${inv.docnum} (החלפת חשבונית, הקבלה נשארת)` });
+        const nw = await mk(NEWT, amt, { pay: inv.pay, pays: idx.slice(), lines, toName, idNo, vatExempt, description, replaces: inv.id, refDoc: NEWT === 'invoice' && !inv.receipts ? inv.docnum : '', receipts: inv.receipts, method: inv.method, last4: inv.last4, payments: inv.payments });
         inv.cancelledBy = cn.id; inv.replacedBy = nw.id; cn.cancels = inv.id;
         b.invoices.push(cn, nw);
         let msg = `${DOCS[inv.doctype]} ${inv.docnum} בוטלה בחשבונית זיכוי ${cn.docnum} והוחלפה ב${DOCS[nw.doctype]} ${nw.docnum} (הכסף נשאר${amt < inv.amount ? `, הפרש ${U.money(inv.amount - amt)}` : ''})`;
@@ -644,15 +666,15 @@ const Pay = (() => {
     const exempt = inv.vatExempt != null ? !!inv.vatExempt : !!B.vatExempt, vat = exempt ? 0 : Math.round(inv.amount * 18 / 118 * 100) / 100, m2 = n => '₪' + (sign * n).toLocaleString('he-IL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     return `<div class="pdoc-h"><div><b>${U.esc(biz.name)}</b><br><small>עוסק מורשה ${U.esc(biz.osek)}<br>${U.esc(biz.address)}<br>טל׳ <bdi dir="ltr">${U.esc(biz.phone)}</bdi></small></div><div><b>${U.esc(DOCS[inv.doctype])}</b><br><small>מספר ${U.esc(inv.docnum)} · ${U.esc(inv.at)}${inv.refDoc ? `<br>עבור מסמך ${U.esc(inv.refDoc)}` : ''}</small></div></div>
       <p>לכבוד: <b>${U.esc(inv.toName)}</b> · ${inv.idNo ? `ת״ז/ח״פ ${U.esc(inv.idNo)}` : '<span class="muted">בלי ת״ז/ח״פ</span>'}</p>
-      <table class="ptab"><thead><tr><th>תיאור</th><th>סכום</th></tr></thead><tbody>
+      ${inv.doctype === 'receipt' ? `<p>${U.esc(inv.description)} · <b>${m2(inv.amount)}</b></p>` : `<table class="ptab"><thead><tr><th>תיאור</th><th>סכום</th></tr></thead><tbody>
         <tr><td>${U.esc(inv.description)}</td><td>${m2(inv.amount)}</td></tr>
         <tr><td class="muted">לפני מע״מ</td><td class="muted">${m2(inv.amount - vat)}</td></tr>
         <tr><td class="muted">${exempt ? 'פטור ממע״מ (תייר)' : 'מע״מ 18%'}</td><td class="muted">${m2(vat)}</td></tr>
-        <tr><td><b>סה״כ</b></td><td><b>${m2(inv.amount)}</b></td></tr></tbody></table>
-      ${inv.lines ? `<h4>אמצעי התשלום</h4><table class="ptab"><tbody>${inv.lines.map(l => `<tr><td>${U.esc(LINES[l.k] === 'אחר' ? l.method : LINES[l.k])}${l.last4 ? ` •••• ${U.esc(l.last4)}` : ''}${l.payments > 1 ? ` · ${l.payments} תשלומים` : ''}${l.ref ? ` · אסמכתא ${U.esc(l.ref)}` : ''}${l.day ? ` · ${U.esc(U.dm(l.day))}` : ''}${l.payers && l.payers.length ? ` <small class="muted">(${U.esc(l.payers.join(', '))})</small>` : ''}</td><td>${m2(l.sum)}</td></tr>`).join('')}</tbody></table>`
+        <tr><td><b>סה״כ</b></td><td><b>${m2(inv.amount)}</b></td></tr></tbody></table>`}
+      ${inv.receipts ? `<h4>התשלום התקבל בקבלות</h4><table class="ptab"><tbody>${inv.receipts.map(id => B.invoices.find(x => x.id === id)).filter(Boolean).map(r => `<tr><td>${U.esc(DOCS.receipt)} ${U.esc(r.docnum)} · ${U.esc(r.lines.map(l => (LINES[l.k] === 'אחר' ? l.method : LINES[l.k]) + (l.last4 ? ' •••• ' + l.last4 : '')).join(' + '))}</td><td>${m2(r.amount)}</td></tr>`).join('')}</tbody></table>` : inv.lines ? `<h4>אמצעי התשלום</h4><table class="ptab"><tbody>${inv.lines.map(l => `<tr><td>${U.esc(LINES[l.k] === 'אחר' ? l.method : LINES[l.k])}${l.last4 ? ` •••• ${U.esc(l.last4)}` : ''}${l.payments > 1 ? ` · ${l.payments} תשלומים` : ''}${l.ref ? ` · אסמכתא ${U.esc(l.ref)}` : ''}${l.day ? ` · ${U.esc(U.dm(l.day))}` : ''}${l.payers && l.payers.length ? ` <small class="muted">(${U.esc(l.payers.join(', '))})</small>` : ''}</td><td>${m2(l.sum)}</td></tr>`).join('')}</tbody></table>`
         : inv.doctype === 'invoice' ? '' : `<p>${credit ? 'הוחזר' : 'התקבל'}: ${U.esc(inv.method)}${inv.last4 ? ` · כרטיס •••• ${U.esc(inv.last4)}` : ''}${inv.payments > 1 ? ` · ${inv.payments} תשלומים` : ''} · ${m2(inv.amount)}</p>`}
-      ${!credit && B.invoices.includes(inv) && docsBefore(B, inv).length ? (() => { const pv = docsBefore(B, inv), sum = pv.reduce((x, v) => x + signed(v), 0); return `<p class="prev">${pv.map(v => v.doctype === 'refund' ? `הוחזר קודם: ${U.money(v.amount)}, ${U.esc(DOCS.refund)} מס׳ ${U.esc(v.docnum)}` : `שולם קודם: ${U.money(v.amount)}, ${U.esc(DOCS[v.doctype])} מס׳ ${U.esc(v.docnum)}`).join('<br>')}<br><b>סה״כ שולם לפני המסמך הזה: ${U.money(sum)}</b> · במסמך הזה: ${U.money(inv.amount)} · ביחד: ${U.money(sum + inv.amount)}</p>`; })() : ''}
-      ${!credit && B.invoices.includes(inv) ? (() => { const t = Store.totals(B); return `<p class="muted">סה״כ ההזמנה ${U.money(t.total)} · שולם עד כה ${U.money(t.paid)} · נותר ${U.money(Math.max(0, t.balance))}</p>`; })() : ''}`;
+      ${!credit && inv.doctype !== 'receipt' && B.invoices.includes(inv) && docsBefore(B, inv).length ? (() => { const pv = docsBefore(B, inv), sum = pv.reduce((x, v) => x + signed(v), 0); return `<p class="prev">${pv.map(v => v.doctype === 'refund' ? `הוחזר קודם: ${U.money(v.amount)}, ${U.esc(DOCS.refund)} מס׳ ${U.esc(v.docnum)}` : `שולם קודם: ${U.money(v.amount)}, ${U.esc(DOCS[v.doctype])} מס׳ ${U.esc(v.docnum)}`).join('<br>')}<br><b>סה״כ שולם לפני המסמך הזה: ${U.money(sum)}</b> · במסמך הזה: ${U.money(inv.amount)} · ביחד: ${U.money(sum + inv.amount)}</p>`; })() : ''}
+      ${!credit && inv.doctype !== 'receipt' && B.invoices.includes(inv) ? (() => { const t = Store.totals(B); return `<p class="muted">סה״כ ההזמנה ${U.money(t.total)} · שולם עד כה ${U.money(t.paid)} · נותר ${U.money(Math.max(0, t.balance))}</p>`; })() : ''}`;
   }
   // What came back from iCount, as the guest and the accountant would see it (practice only).
   function docView(inv) {
@@ -686,7 +708,15 @@ const Pay = (() => {
     if (x === 'pdel') { delPay(+btn.dataset.i); return; }
     if (x === 'docall') { docAllDialog(); return; }
     if (x === 'docone') { const i = +btn.dataset.i; const dl = dialog('חשבונית על תשלום אחד', bigLeft(B) + docBox(i)); wireDocBox(dl); return; }
-    if (x === 'pcheckout') { const msg = await checkoutDocs(B); B.status = 'checkedout'; persist('בוצע צ׳ק אאוט (תרגול)'); dialog('צ׳ק אאוט', `${bigLeft(B)}<p class="${/שימו לב/.test(msg) ? 'msg err' : 'msg ok'}">${U.esc(msg || 'אין תשלומים שמחכים לחשבונית.')}</p>`); return; }
+    if (x === 'pcheckout') {
+      const msg = await checkoutDocs(B); B.status = 'checkedout'; persist('בוצע צ׳ק אאוט (תרגול)');
+      const over = -Store.totals(B).balance, pi = over > 0 ? B.payments.map((p, k) => k).filter(k => refundable(B, B.payments[k]) > 0).pop() : undefined;
+      const pend = pendingIdx(B).length;
+      dialog('צ׳ק אאוט', `${bigLeft(B)}<p class="${/שימו לב/.test(msg) ? 'msg err' : 'msg ok'}">${U.esc(msg || 'אין תשלומים שמחכים לחשבונית.')}</p>`,
+        [].concat(pi !== undefined ? [{ label: `החזר עכשיו (${U.money(Math.min(over, refundable(B, B.payments[pi])))})`, cls: 'pri', fn: () => { setTimeout(() => refundDialog(pi, over), 0); return true; } }] : [],
+          pend ? [{ label: 'הפקת חשבונית לממתינים', cls: pi === undefined ? 'pri' : '', fn: () => { setTimeout(docAllDialog, 0); return true; } }] : []));
+      return;
+    }
     if (x === 'pdoc') { const inv = B.invoices.find(v => v.id === btn.dataset.id); if (inv) docView(inv); return; }
     const b = B;
     if (x === 'charge') {
@@ -961,7 +991,7 @@ const Pay = (() => {
     const ccs = list.filter(i => lineOf(b.payments[i]) === 'cc');
     const lastDay = list.map(i => dayOf(b.payments[i])).sort().at(-1);
     const dl = dialog('חשבונית אחת על התשלומים הממתינים', `<p class="muted">מסמנים את התשלומים שייכנסו לחשבונית. כל אמצעי תשלום יופיע בה בשורה משלו.</p>
-      <div class="pendlist">${list.map(i => { const p = b.payments[i]; return `<label class="chk"><input type="checkbox" class="pd" value="${i}" ${(lineOf(p) === 'cc' && ccs.indexOf(i) > 0) || dayOf(p) !== lastDay ? '' : 'checked'}><span>${U.money(net(b, i))} · ${U.esc(p.method)}${p.last4 ? ` •••• ${U.esc(p.last4)}` : ''}${p.payer ? ` · ${U.esc(p.payer)}` : ''} <small class="muted">${U.esc(p.at)}</small></span></label>`; }).join('')}</div>
+      <div class="pendlist">${list.map(i => { const p = b.payments[i]; return `<label class="chk"><input type="checkbox" class="pd" value="${i}" ${(SPLIT_CC !== 'receipts' && lineOf(p) === 'cc' && ccs.indexOf(i) > 0) || dayOf(p) !== lastDay ? '' : 'checked'}><span>${U.money(net(b, i))} · ${U.esc(p.method)}${p.last4 ? ` •••• ${U.esc(p.last4)}` : ''}${p.payer ? ` · ${U.esc(p.payer)}` : ''} <small class="muted">${U.esc(p.at)}</small></span></label>`; }).join('')}</div>
       <p class="bigsum">סה״כ בחשבונית: <b id="da-sum"></b></p>
       <div class="fgrid"><label>על שם<input id="da-to" value="${U.esc(b.guest.name || '')}"></label><label>ת״ז / ח״פ<input id="da-id" value="${U.esc(b.guest.idNo || '')}" inputmode="numeric"></label></div>
       <div id="da-out"></div>`, [{ label: 'הפקת החשבונית', cls: 'pri', fn: async () => {
@@ -969,14 +999,14 @@ const Pay = (() => {
         if (!idx.length) { out.innerHTML = '<p class="msg err">לא סומן אף תשלום.</p>'; return false; }
         const clash = slotClash(b, idx); if (clash) { out.innerHTML = `<p class="msg err">${clash}</p>`; return false; }
         const inv = await issueDoc(b, idx, { toName: dl.querySelector('#da-to').value.trim(), idNo: dl.querySelector('#da-id').value.trim() });
-        persist(); if (inv) { toast(`הופקה ${DOCS.invrec} ${inv.docnum} על ${U.money(inv.amount)}`, 'ok'); setTimeout(() => docView(inv), 0); }
+        persist(); if (inv) { toast(`הופקה ${DOCS[inv.doctype]} ${inv.docnum} על ${U.money(inv.amount)}`, 'ok'); setTimeout(() => docView(inv), 0); }
         return true;
       } }]);
     const upd = () => {
       const idx = [...dl.querySelectorAll('.pd:checked')].map(x => +x.value);
       dl.querySelector('#da-sum').textContent = U.money(idx.reduce((t, i) => t + net(b, i), 0));
       const c = slotClash(b, idx), days = [...new Set(idx.map(i => dayOf(b.payments[i])))];
-      dl.querySelector('#da-out').innerHTML = c ? `<p class="msg err">${c}</p>` : (days.length > 1 ? `<p class="msg err">שימו לב: סומנו תשלומים מכמה ימים (${days.map(d => U.dm(d)).join(', ')}). בדרך כלל תשלום מיום קודם מקבל חשבונית משלו, בתאריך שבו התקבל.</p>` : '') + (ccs.length > 1 ? '<p class="muted">שילמו כאן בכמה כרטיסי אשראי. כרטיס שלא סומן יחכה לחשבונית משלו.</p>' : '');
+      dl.querySelector('#da-out').innerHTML = c ? `<p class="msg err">${c}</p>` : (days.length > 1 ? `<p class="msg err">שימו לב: סומנו תשלומים מכמה ימים (${days.map(d => U.dm(d)).join(', ')}). בדרך כלל תשלום מיום קודם מקבל חשבונית משלו, בתאריך שבו התקבל.</p>` : '') + (ccs.length > 1 && SPLIT_CC !== 'receipts' ? `<p class="muted">יש כאן ${ccs.length} חיובי אשראי${new Set(ccs.map(i => b.payments[i].last4)).size === 1 ? ' באותו כרטיס' : ''}. חיוב שלא סומן יחכה לחשבונית משלו.</p>` : '');
     };
     dl.addEventListener('change', upd); upd();
   }
@@ -988,20 +1018,22 @@ const Pay = (() => {
     if (hs.length) warn.push(`יש מסגרת תפוסה של ${U.money(hs.reduce((x, h) => x + h.amount, 0))} שלא חויבה ולא שוחררה. לחייב ממנה או לשחרר אותה.`);
     const left = Store.totals(b).balance, list = pendingIdx(b);
     if (left < 0) warn.push(`שולם ${U.money(-left)} יותר מסכום ההזמנה. צריך להחזיר לאורח.`);
-    if (list.length && left > 0) warn.push(`נשארה יתרה של ${U.money(left)}, ויש ${list.length} תשלומים שמחכים לחשבונית.`);
-    if (list.length && left === 0) {
-      // One invoice per day the money came in (a payment from an earlier day gets its own, dated that day).
+    if (left > 0) warn.push(`נשארה יתרה של ${U.money(left)} שלא שולמה${list.length ? ', ולכן לא הופקה חשבונית' : ''}.`);
+    if (list.length && left <= 0) {
+      // One invoice per day the money came in (a payment from an earlier day gets its own).
       const days = [...new Set(list.map(i => dayOf(b.payments[i])))].sort();
       for (const d of days) {
         const ofDay = list.filter(i => dayOf(b.payments[i]) === d);
-        const cc = ofDay.filter(i => lineOf(b.payments[i]) === 'cc'), bank = ofDay.filter(i => lineOf(b.payments[i]) === 'bank');
-        const idx = ofDay.filter(i => !['cc', 'bank'].includes(lineOf(b.payments[i]))).concat(cc.slice(0, 1), bank.slice(0, 1)).sort((x, y) => x - y);
-        const inv = await issueDoc(b, idx, { toName: b.guest.name, idNo: b.guest.idNo, day: d });
-        if (inv) done.push(`${DOCS.invrec} ${inv.docnum} על ${U.money(inv.amount)}${days.length > 1 ? ` (תשלומים מ-${U.dm(d)})` : ''}`);
+        let idx = ofDay;
+        if (SPLIT_CC !== 'receipts') { const cc = ofDay.filter(i => lineOf(b.payments[i]) === 'cc'), bank = ofDay.filter(i => lineOf(b.payments[i]) === 'bank'); idx = ofDay.filter(i => !['cc', 'bank'].includes(lineOf(b.payments[i]))).concat(cc.slice(0, 1), bank.slice(0, 1)).sort((x, y) => x - y); }
+        try {
+          const inv = await issueDoc(b, idx, { toName: b.guest.name, idNo: b.guest.idNo });
+          if (inv) done.push(`${DOCS[inv.doctype]} ${inv.docnum} על ${U.money(inv.amount)}${inv.receipts ? ` (עם ${inv.receipts.length} קבלות)` : ''}${days.length > 1 ? ` (תשלומים מ-${U.dm(d)})` : ''}`);
+        } catch (e) { warn.push(`לא הופקה חשבונית על ${U.money(idx.reduce((t, i) => t + net(b, i), 0))}: ${e.message}`); }
       }
-      const rest = pendingIdx(b).length;
-      if (rest) warn.push(`${rest} תשלומים (כרטיס או העברה נוספים) עוד מחכים לחשבונית משלהם.`);
     }
+    const rest = pendingIdx(b);
+    if (rest.length) warn.push(`${rest.length === 1 ? 'תשלום אחד' : rest.length + ' תשלומים'} (${U.money(rest.reduce((t, i) => t + net(b, i), 0))}) עדיין ${rest.length === 1 ? 'מחכה' : 'מחכים'} לחשבונית.`);
     return (done.length ? `בצ׳ק אאוט הופקו: ${done.join(', ')}. ` : '') + (warn.length ? 'שימו לב: ' + warn.join(' ') : '');
   }
 
@@ -1013,6 +1045,7 @@ const Pay = (() => {
       if (B && location.hash !== '#pay-' + B.id && pendingIdx(B).length && demoMode()) U.toast(`${PR ? 'בתרגול: ' : ''}נשארו ${pendingIdx(B).length} תשלומים בלי חשבונית בהזמנה של ${B.guest.name}`, 'err');
       if (B && location.hash !== '#pay-' + B.id) { if (PR) { PR = null; B = Store.get(B.id) || B; } document.body.classList.remove('practicing'); }
     });
+    root.addEventListener('change', e => { if (e.target.id === 'c-card') { const l = root.querySelector('#c-savel'); if (l) l.hidden = e.target.value !== 'new'; } });
     root.addEventListener('change', e => { if (e.target.id === 'r-exp') { const t = root.querySelector('#r-exptext'); if (t) t.textContent = expText(e.target.value); } });
     root.addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b || b.disabled) return;
