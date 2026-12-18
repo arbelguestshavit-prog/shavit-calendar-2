@@ -1,0 +1,302 @@
+/* ================================================================
+   Denser, calmer computer look (B-On density, our order). Approved 2026-12-18.
+   Everything here applies only when <html> has class "dense".
+   r38 = unit rows 38px, r44 = unit rows 44px (set on <html> in index.html).
+   The phone (width <= 600px) keeps its own big touch look.
+   ================================================================ */
+
+
+.sdot{display:none}
+
+@media (min-width:601px){
+html.dense{--rowh:38px;--lw:168px;
+  --bg:light-dark(#fafbfc,#111418);--card:light-dark(#fff,#181c22);--head:light-dark(#f5f6f8,#1f242c);
+  --line:light-dark(#e4e6eb,#2b313b);--mute:light-dark(#5f6672,#9aa3b2)}
+html.dense.r44{--rowh:44px}
+
+html.dense body{font-size:14px;line-height:1.45}
+html.dense h1{font-size:20px;line-height:1.2;margin:0 0 2px;font-weight:700}
+html.dense h2{font-size:15px;margin:0 0 8px;font-weight:700}
+html.dense .muted,html.dense .hint{font-size:13px}
+
+/* ---- top menu: one low line; the yellow strip becomes a dot ---- */
+html.dense .top{box-shadow:none}
+html.dense .top .in{padding:0 12px;gap:14px;min-height:40px;flex-wrap:nowrap}
+html.dense .brand{font-size:15px;font-weight:700}
+html.dense .brand small{font-size:12px}
+html.dense .tabs{gap:0}
+html.dense .tabs a{min-height:40px;padding:0 10px;border-radius:0;font-size:14px;font-weight:500;color:var(--mute)}
+html.dense .tabs a:hover{background:transparent;color:var(--ink)}
+html.dense .tabs a.on{background:transparent;color:var(--pri);font-weight:700;box-shadow:inset 0 -2px 0 var(--pri)}
+html.dense .cnt{font-size:11px;line-height:16px;padding:0 5px}
+html.dense .demo{display:none}
+html.dense .sdot{display:inline-flex;text-decoration:none;align-items:center;gap:5px;margin-inline-start:auto;font-size:12px;color:var(--mute);white-space:nowrap;cursor:help}
+html.dense .sdot::before{content:'';width:8px;height:8px;border-radius:50%;background:#d99a1c}
+html.dense .sdot[data-s=ok]::before{background:var(--ok)}
+html.dense .sdot[data-s=bad]{color:var(--bad);font-weight:700}
+html.dense .sdot[data-s=bad]::before{background:var(--bad)}
+
+html.dense main{padding:8px 12px 70px}
+html.dense .ph{margin-bottom:8px}
+html.dense .ph p{font-size:13px}
+html.dense #v-board .ph,html.dense #v-prices .ph{display:none}   /* the screen name is already marked in the menu */
+html.dense .back{font-size:13px}
+
+/* ---- controls: small, thin borders; one filled button per screen ---- */
+html.dense button,html.dense a.btn,html.dense label.btn{min-height:30px;padding:2px 10px;border-radius:6px;font-size:13.5px}
+html.dense button.sm,html.dense .btn.sm{min-height:26px;padding:0 8px;font-size:13px}
+html.dense input,html.dense select,html.dense textarea{min-height:30px;padding:3px 8px;border-radius:6px;font-size:14px}
+html.dense input[type=checkbox],html.dense input[type=radio]{min-height:0}
+html.dense button.save,html.dense a.btn.save{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:700;min-width:0}
+html.dense button.pri,html.dense a.btn.pri{background:var(--card);border-color:var(--line);color:var(--ink);font-weight:500}
+html.dense .bktools .pri{border-color:var(--pri);color:var(--pri)}
+html.dense button.out{font-weight:500}
+html.dense .toolbar{gap:6px;margin-bottom:8px;min-height:32px}
+html.dense .nav{gap:4px}
+html.dense .seg{border-radius:6px}
+html.dense .seg button{min-height:28px;padding:0 10px}
+html.dense .seg button.on{background:var(--prisoft);color:var(--pri)}
+html.dense .range{min-height:30px;padding:0 10px;font-size:13.5px;border-radius:6px}
+html.dense .legend{margin-top:8px;gap:4px 14px;font-size:12.5px}
+html.dense .legend .muted{font-size:12px}
+html.dense .sw{width:18px;height:12px}
+
+/* ---- fewer boxes: no frames or shadows on cards, a thin line between them ---- */
+html.dense .card{border:0;border-radius:0;box-shadow:none;padding:10px 12px;margin-bottom:0;border-bottom:1px solid var(--line)}
+html.dense .card.flush{padding:0}
+html.dense fieldset{border-radius:6px;padding:4px 10px;margin-bottom:8px}
+html.dense legend{font-size:12.5px}
+html.dense .msg{padding:5px 10px;font-size:13px;border-radius:6px}
+html.dense .pill{padding:1px 10px;font-size:12.5px;margin:6px 0}
+html.dense .stp{font-size:12px;line-height:20px}
+
+/* ================= occupancy board ================= */
+html.dense .tasks-today.slim{display:none}           /* hidden when empty */
+html.dense .park.slim{display:none}
+/* With content: one thin line */
+html.dense .tasks-today{display:flex;flex-wrap:wrap;align-items:center;gap:2px 16px;padding:3px 10px;margin-bottom:6px;border:0;border-inline-start:3px solid var(--ph);background:light-dark(#fffaf0,#221f16);font-size:13px}
+html.dense .tasks-today h2{font-size:13px;margin:0;gap:4px}
+html.dense .tasks-today .tlist{display:flex;flex-wrap:wrap;gap:2px 16px;margin:0}
+html.dense .tasks-today .tlist li{display:flex;gap:6px;padding:0;border:0;align-items:center}
+html.dense .tasks-today .tlist li b{display:inline;font-weight:700}
+html.dense .tasks-today .tlist li span{display:inline;font-size:12.5px;margin-inline-start:4px}
+html.dense .tasks-today .tlist li>div{display:inline}
+html.dense .tasks-today input[type=checkbox]{width:15px;height:15px}
+html.dense .tasks-today details summary{min-height:0;font-size:12.5px}
+html.dense .tasks-today details[open]{flex-basis:100%}
+html.dense .tasks-today>p,html.dense .tasks-today #phone-box{display:none}
+html.dense .park{min-height:0;padding:2px 10px;margin-bottom:6px;gap:4px 10px;border:0;border-inline-start:3px solid var(--ph);border-radius:0;font-size:13px;background:light-dark(#fffaf0,#221f16)}
+html.dense .park .hint{display:none}
+html.dense .park.drop{outline:2px dashed var(--pri)}
+html.dense .park .bar.chip{height:24px;font-size:12.5px}
+
+html.dense .bwrap{border-radius:4px}
+html.dense .brow{min-height:var(--rowh)}
+html.dense .brow.head{min-height:30px;background:var(--head)}
+html.dense .lab{padding:0 8px;flex-direction:row;align-items:baseline;justify-content:flex-start;gap:6px;white-space:nowrap;align-self:stretch;align-items:center}
+html.dense .lab b{font-weight:700;font-size:13.5px}
+html.dense .lab small{font-size:11.5px;overflow:hidden;text-overflow:ellipsis}
+html.dense .brow.head .lab{font-size:13px}
+html.dense .bh{padding:2px;font-size:13px;flex-direction:row;align-items:center;justify-content:center;gap:5px;font-weight:500}
+html.dense .bh b{font-weight:600}
+html.dense .bh.we b{font-weight:800}
+html.dense .bh small{font-size:11px}
+html.dense .bh.today{background:light-dark(#fff1c2,#4a3f12)}
+html.dense .bar{height:calc(var(--rowh) - 10px);margin:0 2px;border-radius:5px;border-width:1px;gap:4px;padding:0 5px;font-size:13px;font-weight:600}
+html.dense .bar.cs{margin-inline-start:0}.dense .bar.ce{margin-inline-end:0}
+html.dense .src{width:17px;height:17px;font-size:10px}
+html.dense .blm,html.dense .vipm{width:15px;height:15px;font-size:10px}
+html.dense .bar.st-checkedin{box-shadow:inset 0 -3px 0 var(--sti)}
+
+/* summary rows: low, small numbers */
+html.dense .brow.stats,html.dense .brow.meals,html.dense .brow.notes{min-height:26px}
+html.dense .brow.stats .lab,html.dense .brow.meals .lab,html.dense .brow.notes .lab{font-size:12.5px;color:var(--mute);background:var(--head)}
+html.dense .brow.stats .lab b,html.dense .brow.meals .lab b{font-size:12.5px;font-weight:600;color:var(--ink)}
+html.dense .brow.stats.wrow{border-top:2px solid var(--line)}
+html.dense .wrow .lab small{display:none}
+html.dense .wc,html.dense .st{font-size:12.5px}
+html.dense .st.occ{color:var(--ink)}
+html.dense .st.ppl{font-weight:600}
+html.dense .meals .lab{justify-content:space-between}
+html.dense .plus{width:20px;height:20px;min-height:20px;font-size:15px;padding:0;background:transparent;color:var(--ok);border-color:var(--ok)}
+html.dense .mc{padding:2px;gap:2px}
+html.dense .meal{min-height:20px;padding:0 6px;font-size:12px;border-width:1px;border-radius:4px}
+html.dense .notes,html.dense .notes .lab{background:var(--card)}
+html.dense .nt textarea{min-height:26px;height:26px;padding:3px 6px;font-size:12px;line-height:1.5}
+html.dense .nt textarea:focus{height:70px;position:relative;z-index:4;background:var(--card);box-shadow:0 4px 12px #0002}
+html.dense .board.strip .bh.send{flex-direction:row;padding:2px;gap:4px}
+html.dense .board.strip .bh.send button{min-height:24px;font-size:12px;padding:0 6px;flex:1 1 auto}
+html.dense .recent{margin-top:12px}
+
+/* board popover */
+html.dense .pop{padding:8px 10px;font-size:13px;border-radius:8px}
+html.dense .pop header b{font-size:15px}
+html.dense .pop .btns>*{min-height:30px}
+
+/* ================= prices screen ================= */
+html.dense .gridwrap{border-radius:4px}
+html.dense .pgrid thead th{padding:4px 4px;font-size:13px;font-weight:600}
+html.dense .pgrid thead th small{font-size:11px;display:inline;margin-inline-start:4px}
+html.dense .pgrid th.un{padding:4px 8px;vertical-align:middle}
+html.dense .pgrid th.un b{display:inline;font-size:13.5px}
+html.dense .pgrid th.un small{font-size:11.5px;margin-inline-start:6px}
+html.dense .pc{padding:3px 6px;vertical-align:middle}
+html.dense .pc .pr{font-size:15px;font-weight:700;min-height:22px;height:22px}
+html.dense .pc .alt{font-size:11.5px;line-height:1.3}
+html.dense .pc .cr{margin-top:1px;gap:4px}
+html.dense .cl{font-size:12px}
+html.dense .cl input{width:14px;height:14px}
+html.dense .av{min-width:20px;height:17px;font-size:11.5px;border-radius:4px}
+html.dense .tag{font-size:10.5px;padding:0 4px}
+html.dense .tags{margin-top:1px}
+html.dense .pgrid.strip td.send button{min-height:26px;font-size:12px;padding:0 4px;margin-bottom:4px}
+html.dense .selbar{padding:6px 10px;border-width:1px;border-radius:8px}
+
+/* ================= booking page ================= */
+html.dense .bk{grid-template-columns:minmax(0,1fr) 300px;gap:14px}
+html.dense .bktools{padding:0 0 8px;margin-bottom:6px;gap:6px;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0}
+html.dense .sendgrp{border:0;background:transparent;padding:0;gap:4px}
+html.dense .sendgrp>span{font-size:13px;font-weight:600;color:var(--mute)}
+html.dense .wabar{margin:0 0 6px;padding:0 0 8px;gap:6px;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0}
+html.dense .btn.wa{background:var(--card);border-color:var(--line);color:#0b6b33}
+html.dense .fgrid{gap:8px 10px;grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+html.dense label{font-size:12.5px;gap:2px}
+html.dense label.full{margin-top:8px}
+html.dense .sw-l,html.dense .checks label{font-size:13.5px}
+html.dense .sw-l input,html.dense .checks input{width:16px;height:16px}
+html.dense .checks{gap:4px;margin-top:8px}
+html.dense output{font-size:15px;padding-bottom:4px}
+html.dense .nn{margin-bottom:6px}
+html.dense .bkside{top:48px;max-height:calc(100vh - 56px);border-radius:0;border-inline-start:1px solid var(--line)}
+html.dense .bkside .card{border-bottom:0}
+html.dense .sum{gap:3px 10px;font-size:13.5px}
+html.dense .sum .tot{font-size:15px}
+html.dense .acts{gap:6px;margin-top:10px}
+html.dense .arow{padding:3px 6px;gap:4px 8px}
+html.dense .arow input{min-height:28px;padding:2px 6px;font-size:13.5px}
+html.dense .arow .arm{min-height:28px}
+html.dense .arow output{font-size:13.5px}
+html.dense .alist{border-radius:6px}
+html.dense .addrow{margin-top:8px;gap:6px}
+html.dense .gunit{padding:6px 10px;margin:6px 0;border-radius:6px}
+html.dense .grp,html.dense .grpsum{padding:6px 10px;border-radius:6px}
+html.dense details.card.fold>summary{min-height:30px}
+html.dense details.card.fold[open]>summary{margin-bottom:6px}
+html.dense .paylink,html.dense .ghint{padding:6px 10px;border-radius:6px}
+html.dense .rems li{padding:5px 0}
+html.dense .tlist li{padding:4px 0;gap:8px}
+html.dense .tlist input[type=checkbox],html.dense .tedit input[type=checkbox]{width:16px;height:16px}
+html.dense .tedit input:not([type=checkbox]),html.dense .tadd input{min-height:30px;padding:2px 6px}
+html.dense .tedit li{padding:3px 0}
+html.dense .pbig{gap:8px}
+html.dense .pbig>button,html.dense .pbig>a.btn{min-height:32px}
+html.dense .cards{gap:6px}
+html.dense .ccard{padding:8px 10px;border-radius:8px}
+
+/* dialogs and toasts */
+html.dense .dlg{border-radius:10px}
+html.dense .dlg header{padding:8px 14px}
+html.dense .dbody{padding:10px 14px}
+html.dense .dlg footer{padding:8px 14px}
+html.dense .dlg .x{min-height:30px;width:30px;font-size:20px}
+html.dense .toast{font-size:13.5px;padding:7px 12px;border-radius:8px}
+
+/* other lists in the same style */
+html.dense .gtab,html.dense .rtab{font-size:13.5px}
+html.dense .gtab th,html.dense .gtab td,html.dense .rtab th,html.dense .rtab td{padding:5px 8px}
+html.dense .gtab thead th,html.dense .rtab thead th{font-size:12.5px}
+html.dense .kpi,html.dense .paykpi>div{border:0;border-radius:0;padding:8px 10px;border-bottom:1px solid var(--line)}
+html.dense .kpi b{font-size:22px}
+}
+@media (min-width:601px){html.dense .pgrid th.un{white-space:nowrap}html.dense .pgrid th.un small{display:block;max-width:150px;overflow:hidden;text-overflow:ellipsis;margin:0}}
+
+/* ---------- B-On style icon buttons  ---------- */
+html:not(.dense) .ico>i{display:none}
+@media (max-width:600px){html.dense .ico>i{display:none}}
+@media (min-width:601px){
+html.dense .ico>.lbl{display:none}
+html.dense button.ico,html.dense a.btn.ico{width:32px;min-width:32px;height:30px;min-height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center;
+  background:#fff;background:var(--card);border:1px solid var(--line);color:var(--pri);font-size:14px;border-radius:5px}
+html.dense button.ico:hover,html.dense a.btn.ico:hover{border-color:var(--pri);background:var(--prisoft)}
+html.dense .ico-wa{color:#128c4a!important}
+html.dense .ico-wa:hover{border-color:#25d366!important;background:light-dark(#eefaf2,#173525)!important}
+html.dense .nav .ico{width:30px}
+/* booking: the two toolbars sit on one line, no frames, the group names become small icons */
+html.dense .bktools,html.dense .wabar{display:inline-flex;vertical-align:middle;border:0;padding:0;margin:0 0 8px;gap:4px;background:transparent}
+html.dense .bktools{margin-inline-end:14px}
+html.dense .wabar{padding-inline-start:12px;border-inline-start:1px solid var(--line);border-radius:0}
+html.dense .sendgrp{gap:4px;padding-inline:8px;border-inline:1px solid var(--line);border-radius:0}
+html.dense .sendgrp>span{font-size:0}
+html.dense .sendgrp>span::before{content:"\f1d8";font:var(--fa-font-solid);font-size:13px;color:var(--mute)}
+html.dense .wabar>b{font-size:0}
+html.dense .wabar>b::before{content:"\f232";font:var(--fa-font-brands);font-size:17px;color:#25d366}
+html.dense .bktools .pri{margin-inline-start:6px}
+html.dense #v-booking .ph+.bktools,html.dense #v-booking .bktools{border-bottom:0}
+/* board popover: icon row */
+html.dense .pop .btns>.ico{flex:0 0 32px}
+}
+@media (min-width:601px){html.dense .pop .btns{flex-wrap:nowrap}}
+/* B-On style: the booking's save button floats at the bottom centre, always in the same place */
+@media (min-width:601px){
+html.dense #v-booking .bkside button.save{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:60;min-width:180px;height:38px;font-size:15px;box-shadow:0 4px 16px #0003;border-radius:6px}
+}
+
+/* ================= side menu in blue (B-On style) ================= */
+@media (min-width:601px){
+html.dense{--side:176px}
+html.dense body{padding-inline-start:var(--side)}
+html.dense .top{position:fixed;top:0;bottom:0;inset-inline-start:0;width:var(--side);border:0;z-index:40;
+  background:linear-gradient(180deg,#0b2f57 0,#0b2f57 56px,#1279b0 56px,#1279b0 100%);color:#fff;overflow-y:auto}
+html.dense .top .in{flex-direction:column;align-items:stretch;gap:0;padding:0;min-height:100%;max-width:none}
+html.dense .brand{display:flex;flex-direction:column;justify-content:center;height:56px;padding:0 14px;color:#fff;font-size:16px;line-height:1.2}
+html.dense .brand small{color:#ffffffb3;margin:0;font-size:12px}
+html.dense .tabs{flex-direction:column;gap:0;flex:none;overflow:visible;padding:6px 0}
+html.dense .tabs a{min-height:36px;padding:0 14px;color:#fff;font-size:14px;gap:9px;border-radius:0}
+html.dense .tabs a::before{font:var(--fa-font-solid);font-size:14px;width:16px;text-align:center;opacity:.9}
+html.dense .tabs a[href="#board"]::before{content:"\f073"}
+html.dense .tabs a[href="#prices"]::before{content:"\f3d1"}
+html.dense .tabs a[href="#booking-new"]::before{content:"\f271"}
+html.dense .tabs a[href="#guests"]::before{content:"\f2bb"}
+html.dense .tabs a[href="#reports"]::before{content:"\f200"}
+html.dense .tabs a[href="#wubook"]::before{content:"\f1eb"}
+html.dense .tabs a[href="#agents"]::before{content:"\f544"}
+html.dense .tabs a:hover{background:#ffffff1f;color:#fff}
+html.dense .tabs a.on{background:#0b2f57;color:#fff;box-shadow:none;font-weight:700}
+html.dense .tabs a[href="#mocks"],html.dense #logout{display:none!important}   /* not needed in daily work */
+html.dense .sdot{margin:auto 0 0;padding:10px 14px;color:#ffffffcc;border-top:1px solid #ffffff33}
+html.dense .sdot[data-s=bad]{color:#fff;background:#c62828}
+html.dense main{max-width:none}
+html.dense .bkside{top:8px;max-height:calc(100vh - 16px)}
+html.dense .mside{top:8px}
+html.dense #v-booking .bkside button.save{left:calc((100vw - var(--side)) / 2)}
+html.dense .selbar{inset-inline-start:calc(var(--side) + 12px)}
+
+/* ================= small price squares ================= */
+html.dense .pgrid.strip{--per:10}
+html.dense .pc{position:relative;padding:3px 5px 2px;text-align:start;height:42px;vertical-align:top}
+html.dense .pc .pr{width:calc(100% - 44px);text-align:start;font-size:14px;font-weight:700;height:19px;min-height:0;padding:0 1px;line-height:19px;border-radius:3px}
+html.dense .pc .alt{font-size:11px;line-height:1.35;display:inline}
+html.dense .pc .tags{display:inline-flex;margin:0 4px 0 0;vertical-align:1px}
+html.dense .pc .tag{font-size:10px;line-height:14px}
+html.dense .pc .cr{position:absolute;top:4px;inset-inline-end:4px;margin:0;gap:4px;flex-direction:row-reverse}
+html.dense .pc .cl{font-size:0;margin:0;gap:0}
+html.dense .pc .cl input{width:13px;height:13px}
+html.dense .pc .av{min-width:17px;height:16px;font-size:11px}
+html.dense .pc .auto,html.dense .pc .chgl{font-size:10px}
+html.dense .pgrid th.un{padding:2px 8px}
+html.dense .pgrid thead th{padding:3px 2px;font-size:12.5px}
+html.dense .pgrid thead th small{display:block;margin:0;font-size:10.5px}
+}
+@media (min-width:601px){
+html.dense .pc .pr{display:block}
+html.dense .pc .alt{display:inline;white-space:nowrap}
+html.dense .pc .auto{display:none}
+html.dense .pc .chgl{position:absolute;bottom:2px;inset-inline-end:4px}
+}
+@media (min-width:601px){
+html.dense .pc .tags{position:absolute;bottom:3px;inset-inline-end:4px;margin:0;flex-wrap:nowrap}
+}
+@media (min-width:601px){
+html.dense .pc .alt .altl{display:none}
+html.dense .pc .alt::before{content:attr(data-s);font-weight:700;margin-inline-end:3px}
+}

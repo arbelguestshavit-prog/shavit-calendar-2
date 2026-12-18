@@ -117,7 +117,7 @@ const Prices = (() => {
     const id = `p-${u}-${d}`;
     return `<td class="pc${chg ? ' chg' : ''}${closedNow && u !== 0 ? ' closed' : ''}${sel ? ' sel' : ''}" data-u="${u}" data-d="${d}">
       <input class="pr" id="${id}" type="text" inputmode="numeric" value="${U.money(p)}" aria-label="מחיר ${PLAN[V.plan]} ${u ? 'יחידה ' + u : 'כל המתחם'} ${U.dm(d)}">
-      <div class="alt">${PLAN[other(V.plan)]} ${U.money(alt)}</div>
+      <div class="alt" data-s="${other(V.plan) === 'booking' ? 'B' : 'ישיר'}"><span class="altl">${PLAN[other(V.plan)]}</span> ${U.money(alt)}</div>
       ${V.showRules && u !== 0 ? ruleCtrls(u, d, r) : tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}
       <div class="cr">
         <span class="av ${avCls}" title="${avTxt}">${a.n}</span>

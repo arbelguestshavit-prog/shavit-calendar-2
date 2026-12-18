@@ -31,7 +31,8 @@ page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 
 await step('server mode: the app connects and loads the sample data into the database', async () => {
   await page.goto(srv.url + '/#board');
-  await page.waitForSelector('#mode.on', { timeout: 10000 });
+  await page.waitForSelector('#mode.on', { state: 'attached', timeout: 10000 });
+  await page.waitForSelector('.sdot[data-s=ok]', { timeout: 10000 }); // the computer look shows the status as a dot in the side menu
   const st = (await api('/api/state')).state;
   assert.ok(st.bookings.length > 50);
 });

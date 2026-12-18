@@ -99,6 +99,7 @@ const Board = (() => {
         ${unitRows}
         <div class="brow stats wrow" ${cols}><div class="lab"><b>כל המתחם</b><small>בוקינג/Airbnb: פתוח רק כשכל 7 פנויות</small></div>${whole}</div>
         <div class="brow meals" ${cols}><div class="lab"><b>ללא לינה</b><button class="plus" data-meal="1" aria-label="הזמנת ארוחות בלי לינה">+</button></div>${meals}</div>
+        <div class="brow stats occrow" ${cols}><div class="lab">תפוסה</div>${stats.map((s, i) => `<div class="st occ${days[i] === t ? ' today' : ''}" style="grid-column:${i + 2}" title="${s.pct}%">${s.occ}/7</div>`).join('')}</div>
         <div class="brow stats" ${cols}><div class="lab">אנשים במתחם</div>${ppl}</div>
         <div class="brow notes" ${cols}><div class="lab">הערות היום</div>${notes}</div>
       </div></div>
