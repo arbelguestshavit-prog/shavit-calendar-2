@@ -182,6 +182,7 @@ textarea{resize:vertical}
 .bc.drop{background:light-dark(#cfe5ff,#1d3a5e)}.bc.drop.bad{background:var(--badbg)}
 .bar{grid-row:1;z-index:1;align-self:center;margin:0 4px;height:38px;border-radius:9px;border:1.5px solid;display:flex;align-items:center;gap:6px;padding:0 6px;font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:pan-x pan-y}
 .bar span{overflow:hidden;text-overflow:ellipsis}
+.bar.paid span{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
 .bar.s-booking{background:var(--bkbg);border-color:var(--bk)}
 .bar.s-bot{background:var(--botbg);border-color:var(--bot)}
 .bar.s-phone{background:var(--phbg);border-color:var(--ph)}
