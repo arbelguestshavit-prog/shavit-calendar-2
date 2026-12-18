@@ -166,7 +166,7 @@ export const TOOLS = [
         result: {
           property: 'צימרים שביט, מושב ארבל', today: D.todayIL(), currency: 'ILS', pricesIncludeVat: true,
           units: Core.UNITS.map(u => ({ unit: u.id, name: u.name, type: u.type, baseGuests: u.base, maxGuests: u.max })),
-          checkinTime: st.settings.checkinTime || '15:00', checkoutTime: st.settings.checkoutTime || '11:00',
+          checkinTime: st.settings.checkinTime || '14:00', checkoutTime: st.settings.checkoutTime || '11:00',
           breakfast: { adult: bf.adult, child: bf.child, childAgeUpTo: 12, note: 'per person per morning' },
           depositPercent: 0, // no deposit by default
           statuses: Core.STATUSES, salesChannels: SOURCE_TEXT, origins: Core.ORIGINS,
@@ -309,7 +309,7 @@ export const TOOLS = [
         priceOverride: null, depositPct: 0, discount: 0, discountType: 'sum', vatExempt: false,
         addons: [], payments: [], card: null, cardRequest: null, invoices: [], signature: null,
         reminders: { confirm: true, deposit: true, arrival: true, checkin: true, review: false },
-        checkinTime: st.settings.checkinTime || '15:00', checkoutTime: st.settings.checkoutTime || '11:00',
+        checkinTime: st.settings.checkinTime || '14:00', checkoutTime: st.settings.checkoutTime || '11:00',
         lang: 'he', terms: null, origin: String(a.origin || ORIGIN_OF[source]).slice(0, 40), agent: '', car: '', files: [], groupId: null, voucher: '', cards: [], requests: [], charges: [],
         extRef: null, createdAt: ctx.nowIso(), log: [{ at: ctx.nowText(), text: `נוצרה ע״י הסוכן ״${ctx.key.name}״` }],
       };

@@ -53,7 +53,7 @@ const Store = (() => {
 
   // Fields added from B-On / EZGO: times, infants, discount, VAT exemption, language and terms,
   // origin, agent, car, notes for the guest vs internal, files, linked units, cards, payment requests, charges.
-  const EXTRA = () => ({ checkinTime: '15:00', checkoutTime: '11:00', infants: 0, discount: 0, discountType: 'sum', vatExempt: false, lang: 'he', terms: null,
+  const EXTRA = () => ({ checkinTime: '14:00', checkoutTime: '11:00', infants: 0, discount: 0, discountType: 'sum', vatExempt: false, lang: 'he', terms: null,
     origin: '', agent: '', car: '', custNotes: '', files: [], groupId: null, voucher: '', cards: [], requests: [], charges: [], tasks: [] });
   const ORIGIN_OF = { booking: 'בוקינג', bot: 'וואטסאפ', phone: 'טלפון' };
 
@@ -171,7 +171,7 @@ const Store = (() => {
     if (roi) Object.assign(roi, { blacklist: true, blReason: 'ביטול ברגע האחרון בלי תשלום, ורעש עד מאוחר בביקור הקודם', notes: 'לא לקבל בלי מקדמה מלאה' });
     const cohen = guests.find(x => x.name === 'משפחת כהן');
     if (cohen) Object.assign(cohen, { vip: true, notes: 'אוהבים את יחידה 1. ילד עם אלרגיה לבוטנים.' });
-    return { v: 5, guests, addonCatalog: U.clone(DEFAULT_ADDONS), bookings, notes, periods, rules, ov, wholeClosed: {}, settings: { payProvider: 'zcredit', depositPct: 0, vatPct: 18, checkinTime: '15:00', checkoutTime: '11:00' }, apiLog: [] };
+    return { v: 5, guests, addonCatalog: U.clone(DEFAULT_ADDONS), bookings, notes, periods, rules, ov, wholeClosed: {}, settings: { payProvider: 'zcredit', depositPct: 0, vatPct: 18, checkinTime: '14:00', checkoutTime: '11:00' }, apiLog: [] };
   }
 
   let S;
@@ -411,7 +411,7 @@ const Store = (() => {
       payments: [], card: null, cardRequest: null, invoices: [], signature: null,
       reminders: { confirm: false, deposit: false, arrival: false, checkin: false, review: false },
       log: [], extRef: null, isNew: true, payToken: token(), createdAt: new Date().toISOString(),
-    }, EXTRA(), { checkinTime: S.settings.checkinTime || '15:00', checkoutTime: S.settings.checkoutTime || '11:00', origin: 'טלפון' }, o);
+    }, EXTRA(), { checkinTime: S.settings.checkinTime || '14:00', checkoutTime: S.settings.checkoutTime || '11:00', origin: 'טלפון' }, o);
   }
   // The permanent payment link for a booking. In server mode it is our own
   // /pay/<token> page, which makes a fresh provider payment page on every open.

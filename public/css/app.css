@@ -677,3 +677,4 @@ body.practicing .top::after{content:'מצב תרגול · שום דבר לא נ�
 .logsum{margin:8px 0 0;font-size:14px}.logsum.ok{color:var(--ok,#1a7f37)}.logsum.bad{color:var(--bad,#c62828)}.quick button:disabled{opacity:.55;cursor:not-allowed}
 .holdtr td{border-top:0;padding-top:0}.holdtr .holdrow{justify-content:space-between;background:#fff8e6;border-radius:8px;padding:6px 8px;margin:0}
 [hidden]{display:none!important}
+.warnc{color:#b26a00}.chk.need{outline:2px solid #c62828;border-radius:6px;padding:4px}.addline{margin:8px 0;align-items:center}
