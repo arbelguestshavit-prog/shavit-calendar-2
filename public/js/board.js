@@ -88,6 +88,13 @@ const Board = (() => {
         <button class="save" data-new="1">+ הזמנה חדשה</button>
       </div>
       ${Tasks.panel()}
+      ${(() => { // Summary of the days on screen, like B-On's month box (shown on a computer).
+        const a = days[0], z = U.add(days.at(-1), 1);
+        const arr = S.bookings.filter(b => Store.active(b) && b.kind === 'stay' && b.from >= a && b.from < z);
+        const nts = arr.reduce((n, b) => n + Math.max(0, U.diff(b.from, b.to)), 0);
+        const sum = arr.reduce((n, b) => n + (Store.totals(b).total || 0), 0);
+        return `<div class="bsum"><span>הגעות ${U.dm(a)}–${U.dm(days.at(-1))}: <b>${arr.length}</b> (${nts} לילות)</span><span>סה״כ סכום: <b>${U.money(sum)}</b></span></div>`;
+      })()}
       ${(() => { const ob = S.bookings.filter(b => b.overbooked && !b.unit && Store.active(b)); return ob.length ? `<p class="msg err big" role="alert">⚠ התנגשות: ${ob.length} הזמנות מהערוץ נכנסו על יחידה תפוסה ולא דרסו אותה. הן בחניה: ${ob.map(b => `<a href="#booking-${b.id}">${U.esc(b.guest.name)} ${U.dm(b.from)} (רצו יחידה ${b.overbooked.wanted})</a>`).join(', ')}</p>` : ''; })()}
       <div class="park${parked.length ? '' : ' slim'}" data-park="1">
         <b>הזמנה חונה</b>
