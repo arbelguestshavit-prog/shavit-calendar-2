@@ -158,7 +158,10 @@ export function icountLive({ env, mock, log, now = nowIso, fetchImpl = (...a) =>
       items: [{ description: o.description || `לינה בצימרים שביט ${b.from}–${b.to}${b.unit ? ` יחידה ${b.unit}` : ''}`, unitprice_incvat: amount, quantity: 1 }],
       // One document per payment, even if this is called twice for the same one.
       sanity_string: o.ref ? `shavit-${o.ref}` : undefined,
-    }, exempt ? { tax_exempt: 1 } : {}, doctype === 'invoice' ? {} : paid);
+    }, exempt ? { tax_exempt: 1 } : {}, doctype === 'invoice' ? {} : paid,
+      // A receipt for one card charge, on a tax invoice issued before it (several cards, one invoice).
+      o.basedOn ? { based_on: [{ doctype: o.basedOn.doctype, docnum: o.basedOn.docnum }] } : {});
+    if (doctype === 'receipt') delete body.items; // a receipt has payments only
     for (const k of Object.keys(body)) if (body[k] === undefined) delete body[k];
     if (mode !== 'live') {
       await record('לא נשלח', `${IC}/doc/create (מצב ניסיון: מה שהיה נשלח)`, body, { status: false, reason: 'test_mode' });
