@@ -307,3 +307,19 @@ html.dense body::before{content:"יומן הזמנות";display:block;height:56p
   background:linear-gradient(90deg,#0b2f57,#0d4a80);color:#fff;font-size:17px;font-weight:500}
 html.dense main{padding-top:14px}
 }
+
+/* Board on a computer, B-On order: navigation centred, "new booking" under it, a summary box and the
+   legend, and only then the table (it no longer starts at the very top). */
+.bsum{display:none}
+@media (min-width:601px){
+html.dense #v-board{display:flex;flex-direction:column}
+html.dense #v-board>.toolbar{order:1;justify-content:center;margin:6px 0 10px;row-gap:10px}
+html.dense #v-board>.toolbar::after{content:"";flex-basis:100%;order:4}
+html.dense #v-board>.toolbar>.save{order:5;margin:0;padding:0 18px;height:34px}
+html.dense #v-board>.tasks-today,html.dense #v-board>.msg{order:2}
+html.dense #v-board>.park{order:3}
+html.dense #v-board>.bsum{order:4;display:flex;flex-direction:column;gap:2px;background:var(--head);border:1px solid var(--line);border-radius:4px;padding:10px 14px;margin:4px 0 10px;font-size:14px}
+html.dense #v-board>.legend{order:5;margin:0 0 12px}
+html.dense #v-board>.bwrap{order:6}
+html.dense #v-board>*:not(.toolbar):not(.tasks-today):not(.msg):not(.park):not(.bsum):not(.legend):not(.bwrap){order:7}
+}
