@@ -300,3 +300,10 @@ html.dense .pc .tags{position:absolute;bottom:3px;inset-inline-end:4px;margin:0;
 html.dense .pc .alt .altl{display:none}
 html.dense .pc .alt::before{content:attr(data-s);font-weight:700;margin-inline-end:3px}
 }
+
+/* The table does not start glued to the top of the screen: a navy title band like B-On, then some air. */
+@media (min-width:601px){
+html.dense body::before{content:"יומן הזמנות";display:block;height:56px;line-height:56px;padding-inline:18px;
+  background:linear-gradient(90deg,#0b2f57,#0d4a80);color:#fff;font-size:17px;font-weight:500}
+html.dense main{padding-top:14px}
+}
