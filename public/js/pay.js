@@ -329,10 +329,10 @@ const Pay = (() => {
     const inv = await mk(base, {});
     (b.invoices ||= []).push(inv);
     if (split) {
-      // Receipts: each card charge and each transfer on its own, everything else together.
+      // Receipts: one per card charge or transfer; cash, Bit and cheques ride on the first receipt.
       const groups = [], rest = [];
       for (const i of idx) (['cc', 'bank'].includes(lineOf(b.payments[i])) ? groups.push([i]) : rest.push(i));
-      if (rest.length) groups.unshift(rest);
+      if (rest.length) groups[0] = rest.concat(groups[0]);
       inv.receipts = [];
       for (const g of groups) {
         const ls = docLines(b, g), sum = g.reduce((t, i) => t + net(b, i), 0);
