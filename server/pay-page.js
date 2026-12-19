@@ -37,9 +37,9 @@ export function payPage({ b, kind, amount, sessionUrl, provider, token, money, d
 /* Live mode: before the secure card page, the guest sees who they pay, for which stay, how much,
    the terms (must be accepted) and, for a guarantee, that nothing is charged now. Hebrew or English. */
 const IT = {
-  he: { dir: 'rtl', pay: 'תשלום להזמנה', bal: 'תשלום יתרה', hold: 'כרטיס אשראי לביטחון', stay: 'פרטי ההזמנה', unit: 'יחידה', nights: 'לילות', terms: 'התקנון', agree: 'קראתי ואני מסכים/ה לתקנון', go: 'המשך לתשלום מאובטח', goHold: 'המשך להזנת כרטיס מאובטחת', secure: 'פרטי הכרטיס מוזנים בעמוד המאובטח של חברת הסליקה ונשמרים אצלה בלבד, לא אצלנו.', other: 'English', otherLang: 'en', osek: 'עוסק מורשה',
+  he: { dir: 'rtl', pay: 'תשלום להזמנה', bal: 'תשלום יתרה', hold: 'כרטיס אשראי לביטחון', stay: 'פרטי ההזמנה', unit: 'יחידה', nights: 'לילות', terms: 'התקנון', agree: 'קראתי ואני מסכים/ה לתקנון', go: 'המשך לתשלום מאובטח', goHold: 'המשך להזנת כרטיס מאובטחת', secure: 'פרטי הכרטיס מוזנים בעמוד המאובטח של חברת הסליקה ונשמרים אצלה בלבד, לא אצלנו.', other: 'English', otherLang: 'en', osek: 'עוסק מורשה', noAmex: 'לא ניתן לשלם בכרטיס אמריקן אקספרס.',
     holdWhy: 'הכרטיס <b>לא מחויב עכשיו</b>. הוא נשמר אצל חברת הסליקה כביטחון להזמנה, ויחויב רק לפי התקנון: ביטול מאוחר, אי הגעה או נזק ליחידה. לפני כל חיוב כזה נעדכן אותך. אחרי העזיבה הביטחון מתבטל.' },
-  en: { dir: 'ltr', pay: 'Booking payment', bal: 'Balance payment', hold: 'Credit card guarantee', stay: 'Your booking', unit: 'Unit', nights: 'nights', terms: 'Terms', agree: 'I have read and agree to the terms', go: 'Continue to secure payment', goHold: 'Continue to secure card entry', secure: 'Card details are entered on the payment company\'s secure page and kept by them only, not by us.', other: 'עברית', otherLang: 'he', osek: 'Business no.',
+  en: { dir: 'ltr', pay: 'Booking payment', bal: 'Balance payment', hold: 'Credit card guarantee', stay: 'Your booking', unit: 'Unit', nights: 'nights', terms: 'Terms', agree: 'I have read and agree to the terms', go: 'Continue to secure payment', goHold: 'Continue to secure card entry', secure: 'Card details are entered on the payment company\'s secure page and kept by them only, not by us.', other: 'עברית', otherLang: 'he', osek: 'Business no.', noAmex: 'American Express cards are not accepted.',
     holdWhy: 'Your card <b>is not charged now</b>. It is kept by the payment company as a guarantee for the booking, and is charged only as the terms say: late cancellation, no-show or damage. We will tell you before any such charge. The guarantee ends after check-out.' },
 };
 export function introPage({ b, kind, amount, lang, biz, terms, money, dm, nights, url }) {
@@ -60,5 +60,6 @@ export function introPage({ b, kind, amount, lang, biz, terms, money, dm, nights
       <button class="ok">${hold ? L.goHold : L.go}</button>
     </form>
     <p class="muted">🔒 ${L.secure}</p>
+    <p class="muted">💳 ${L.noAmex}</p>
     <p class="muted">${esc(lang === 'he' ? biz.name : biz.nameEn)} · ${L.osek} ${esc(biz.osek)} · <span dir="ltr">${esc(biz.phone)}</span></p></div>`);
 }

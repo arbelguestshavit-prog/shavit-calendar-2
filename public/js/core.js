@@ -360,6 +360,8 @@
         status: status === 'cancelled' || status === 'black' ? 'cancelled' : 'confirmed',
         guest: { name, phone: bk.mobile || bk.phone || '', email: bk.email || '', idNo: '' },
         channelPrice: bk.price != null ? +bk.price : null,
+        // Booking.com's commission on this booking, when Beds24 has it (0 or empty = not known).
+        channelCommission: +bk.commission > 0 ? +bk.commission : null,
         channelNotes: bk.comments || bk.notes || '',
       };
     },
@@ -449,6 +451,7 @@
       const own = group.map(b => ds.reduce((s, d) => s + C.price('booking', b.wholeUnit, d), 0)), sum = own.reduce((s, v) => s + v, 0);
       let left = +m.channelPrice;
       group.forEach((b, i) => { const v = i === group.length - 1 ? left : Math.round(sum ? m.channelPrice * own[i] / sum : m.channelPrice / group.length); b.priceOverride = v; left -= v; });
+      if (m.channelCommission != null) { let lc = +m.channelCommission; group.forEach((b, i) => { const v = i === group.length - 1 ? Math.round(lc * 100) / 100 : Math.round((m.channelPrice ? m.channelCommission * b.priceOverride / m.channelPrice : m.channelCommission / group.length) * 100) / 100; b.commission = v; lc -= v; }); }
     }
     let overbooked = false, clash = null;
     if (m.status !== 'cancelled') {
@@ -484,6 +487,7 @@
     Object.assign(b, { beds24Id: m.beds24Id, extRef: m.extRef, from: m.from, to: m.to, adults: m.adults, children: m.children, status: m.status });
     b.guest = Object.assign({}, b.guest || {}, Object.fromEntries(Object.entries(m.guest).filter(([, v]) => v)));
     if (m.channelPrice != null) b.priceOverride = m.channelPrice; // the price the guest saw on Booking.com
+    if (m.channelCommission != null) b.commission = m.channelCommission; // what Booking.com keeps
     if (m.channelNotes) b.notes = m.channelNotes;
     let overbooked = false;
     if (b.status !== 'cancelled') {
@@ -576,5 +580,16 @@
   // The terms the guest agrees to: the booking's own edited copy when it is in that language, otherwise the template.
   const termsFor = (b, lang) => b.terms != null && (b.termsLang || b.lang || 'he') === lang ? String(b.terms) : terms(b, lang);
 
-  root.ShavitCore = { terms, termsFor, business, tasks, SOURCES, sourceOf, isChannel, RULE_CODES, STATUSES, ORIGINS, VAT_PCT, dates, UNITS, phoneKey, lineTotal, make, messages, dueReminders, beds24, linkGuest, channelImport, numberBookings };
+  /* Booking.com: the guest pays the full (gross) price and the invoice to the guest is on it; Booking.com
+     bills its commission separately. Net = what is left for the business. b.commission comes from
+     Beds24 or is typed by the manager; without it the commission is an estimate (settings.bookingFeePct, default 15%). */
+  const BOOKING_FEE_PCT = 15;
+  function commissionOf(b, settings, total) {
+    if (!b || b.source !== 'booking') return null;
+    const pct = settings && settings.bookingFeePct != null ? +settings.bookingFeePct : BOOKING_FEE_PCT;
+    const known = b.commission != null && +b.commission > 0, gross = +total || 0;
+    const fee = known ? +b.commission : Math.round(gross * pct) / 100;
+    return { gross, fee, net: Math.round((gross - fee) * 100) / 100, known, pct };
+  }
+  root.ShavitCore = { commissionOf, BOOKING_FEE_PCT, terms, termsFor, business, tasks, SOURCES, sourceOf, isChannel, RULE_CODES, STATUSES, ORIGINS, VAT_PCT, dates, UNITS, phoneKey, lineTotal, make, messages, dueReminders, beds24, linkGuest, channelImport, numberBookings };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
