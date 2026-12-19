@@ -169,7 +169,8 @@ export function icountLive({ env, mock, log, now = nowIso, fetchImpl = (...a) =>
     }
     const r = await send('doc/create', body);
     if (!r.data || !r.data.status) throw new PayError(502, `iCount לא הפיק את המסמך: ${(r.data && (r.data.reason || r.data.error_description)) || 'HTTP ' + r.status}`);
-    return { status: true, doctype, docnum: r.data.docnum, doc_url: r.data.doc_url || r.data.pdf_link || '' };
+    // invoice_reference_number = the Tax Authority allocation number (מספר הקצאה), when iCount got one.
+    return { status: true, doctype, docnum: r.data.docnum, doc_url: r.data.doc_url || r.data.pdf_link || '', allocation: r.data.invoice_reference_number || '' };
   }
 
   const createPayPage = () => { throw new PayError(403, 'עמודי תשלום עוברים דרך Z-Credit, לא דרך iCount.'); };

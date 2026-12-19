@@ -4,7 +4,6 @@
 const Reports = (() => {
   let root, month = U.today().slice(0, 7);
   const SRC = Store.SOURCES;
-  const COMMISSION = 0.15; // estimated Booking.com commission, for the "net" column only
 
   const monthDays = m => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo, 0).getDate(); };
   const addMonth = (m, n) => { const [y, mo] = m.split('-').map(Number); const d = new Date(y, mo - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
@@ -16,7 +15,7 @@ const Reports = (() => {
   function calc(m) {
     const first = `${m}-01`, n = monthDays(m), last = U.add(first, n - 1);
     const units = Object.fromEntries(Store.UNITS.map(u => [u.id, { nights: 0, rev: 0 }]));
-    const srcs = Object.fromEntries(Object.keys(SRC).map(k => [k, { bookings: 0, nights: 0, rev: 0, addons: 0 }]));
+    const srcs = Object.fromEntries(Object.keys(SRC).map(k => [k, { bookings: 0, nights: 0, rev: 0, addons: 0, fee: 0, known: 0, est: 0 }]));
     let nights = 0, lodging = 0, addons = 0, bookings = 0, cancelled = 0, guests = 0;
     // Linked units of one order (same groupId) where the whole price sits on some units and others are 0:
     // the order's lodging is shared evenly over all its unit-nights, so one unit doesn't look hugely expensive.
@@ -33,6 +32,9 @@ const Reports = (() => {
       if (b.from >= first && b.from <= last) {
         bookings++; addons += addonRev; src.addons += addonRev;
         if (b.kind === 'stay') { src.bookings++; guests += (+b.adults || 0) + (+b.children || 0); }
+        // Booking.com commission: the real one when known, otherwise the estimate (counted by arrival month).
+        const cm = ShavitCore.commissionOf(b, Store.state.settings, t.total);
+        if (cm) { src.fee += cm.fee; cm.known ? src.known++ : src.est++; }
       }
       if (b.kind !== 'stay' || !b.unit) continue;
       const len = U.diff(b.from, b.to), gp = b.groupId && pool[b.groupId], shared = gp && gp.zero && gp.nights;
@@ -99,10 +101,10 @@ const Reports = (() => {
         <section class="card"><h2>לפי ערוץ מכירה · ${mLabel(month)}</h2>
           <table class="rtab stack"><thead><tr><th>ערוץ</th><th>הזמנות</th><th>לילות</th><th>הכנסה</th><th>חלק</th><th>ממוצע ללילה</th></tr></thead><tbody>
           ${Object.entries(r.srcs).map(([k, x]) => { const rev = x.rev + x.addons; return `<tr><td><i class="src s-${k}">${SRC[k].icon}</i> ${SRC[k].label}</td><td>${x.bookings}</td><td>${x.nights}</td>
-            <td>${U.money(rev)}${k === 'booking' && rev ? `<small class="net">אחרי עמלה משוערת ${COMMISSION * 100}%: ${U.money(rev * (1 - COMMISSION))}</small>` : ''}</td>
+            <td>${U.money(rev)}${k === 'booking' && rev ? `<small class="net">עמלת בוקינג ${U.money(x.fee)}${x.est ? ` (${x.known ? `${x.known} ידועות, ` : ''}${x.est} משוערות)` : ''} · נטו בערך ${U.money(rev - x.fee)}</small>` : ''}</td>
             <td><div class="occ">${bar(rev, r.total, 's-' + k)}<span>${pct(rev, r.total)}%</span></div></td><td>${x.nights ? U.money(x.rev / x.nights) : '—'}</td></tr>`; }).join('')}
           </tbody></table>
-          <p class="muted">עמלת בוקינג של ${COMMISSION * 100}% היא הערכה, לא העמלה המדויקת של כל הזמנה.</p>
+          <p class="muted">עמלת בוקינג: הסכום האמיתי כשהוא הגיע מ-Beds24 או הוקלד במסך התשלום, ואחרת הערכה של ${ShavitCore.BOOKING_FEE_PCT}% מסכום ההזמנה. העמלה כאן לפי הזמנות שמגיעות החודש.</p>
         </section>
       </div>
       ${listHtml()}`;

@@ -124,3 +124,15 @@ test('simulation buttons: new, modify, cancel, overbook', async () => {
   for (const b of st.bookings) if (b.unit && b.status === 'confirmed' && b.kind !== 'meal') assert.equal(C.conflicts(b.unit, b.from, b.to, b.id).length, 0, 'no double booking anywhere');
   t.close();
 });
+
+test('Booking.com commission comes in from Beds24 and gives gross / fee / net', async () => {
+  const C = Core;
+  const m = C.beds24.toBooking({ id: 9, roomId: 772086, arrival: '2027-01-02', departure: '2027-01-04', price: 1000, commission: 150, firstName: 'A' }, {});
+  assert.equal(m.channelCommission, 150);
+  assert.equal(C.beds24.toBooking({ id: 9, price: 1000, commission: 0 }, {}).channelCommission, null);
+  const cm = C.commissionOf({ source: 'booking', commission: 150 }, {}, 1000);
+  assert.deepEqual([cm.fee, cm.net, cm.known], [150, 850, true]);
+  const est = C.commissionOf({ source: 'booking' }, {}, 1000);
+  assert.deepEqual([est.fee, est.net, est.known], [150, 850, false]);
+  assert.equal(C.commissionOf({ source: 'phone' }, {}, 1000), null);
+});
