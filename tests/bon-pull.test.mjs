@@ -103,3 +103,11 @@ test('fingerprints: the calendar gives back the same fingerprint the browser mak
   assert.equal(rowHash(['1,000.00 ₪']), rowHash(['1,000.00']), 'shekel sign and spaces do not count');
   t.close();
 });
+
+test('whole compound with children: adults first, nobody over a unit size', async () => {
+  const t = await fresh();
+  await t.call('POST', '/api/bon/pull', { rows: [HEAD, r(950, { 'יחידת אירוח': 'כל המתחם', 'הרכב האורחים': '8 / 7 / 0' })] });
+  const g = (await t.state()).bookings.filter(b => b.groupId === 'grp-bon-950').sort((a, b) => a.unit - b.unit);
+  assert.deepEqual(g.map(b => [b.adults, b.children]), [[2, 0], [2, 0], [2, 0], [2, 0], [0, 4], [0, 2], [0, 1]]);
+  t.close();
+});

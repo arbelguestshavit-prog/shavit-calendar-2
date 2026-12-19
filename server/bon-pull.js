@@ -40,9 +40,10 @@ function applyBon(b, src, at) {
 function spread(list) {
   if (list.length < 2) return;
   const size = u => Core.UNITS.find(x => x.id === u) || { base: 2, max: 2 };
+  const total = {};
+  for (const kind of ['adults', 'children', 'infants']) { total[kind] = list.reduce((s, b) => s + (+b[kind] || 0), 0); for (const b of list) b[kind] = 0; }
   for (const kind of ['adults', 'children', 'infants']) {
-    let left = list.reduce((s, b) => s + (+b[kind] || 0), 0);
-    for (const b of list) b[kind] = 0;
+    let left = total[kind];
     if (kind === 'infants') { list[0].infants = left; continue; }
     for (const lim of ['base', 'max']) for (const b of list) {
       const room = size(b.unit)[lim] - b.adults - b.children;
