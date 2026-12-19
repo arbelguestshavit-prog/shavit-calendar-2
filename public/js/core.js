@@ -240,7 +240,7 @@
       const total = b.vatExempt ? Math.round(gross / (1 + vatPct / 100) * 100) / 100 : gross; // to the agora, like the invoice
       const beforeVat = b.vatExempt ? total : Math.round(gross / (1 + vatPct / 100) * 100) / 100;
       const vat = b.vatExempt ? 0 : Math.round((total - beforeVat) * 100) / 100;
-      const deposit = Math.round(total * (+b.depositPct || 0) / 100);
+      const deposit = +b.depositFixed > 0 ? Math.min(total, +b.depositFixed) : Math.round(total * (+b.depositPct || 0) / 100); // a fixed sum or a percent
       const paid = Math.round((b.payments || []).reduce((s, p) => s + (+p.amount || 0), 0) * 100) / 100;
       // repriced: some nights use today's price list because the dates or unit changed since the booking was made
       return { repriced: !override && !!b.rates && ns.some(n => !n.frozen), lodgingRaw: raw, los: override ? null : los, lodgingCalc, lodging, addons, addonSum, sub, discount, beforeVat, vat, vatPct, vatExempt: !!b.vatExempt, total, deposit, paid, balance: Math.round((total - paid) * 100) / 100, depositDue: deposit > 0 ? Math.max(0, deposit - Math.max(0, paid)) : 0 };
@@ -566,10 +566,10 @@
     en: 'The booking is secured once it is confirmed. Payment is made by the day of arrival.',
     ru: 'Бронирование действительно после подтверждения. Оплата производится до дня заезда.',
   };
-  const termsLines = (b, lang) => { const L = (TERMS[lang] || TERMS.he).slice(); if (!(+b.depositPct > 0)) L.splice(1, 1, TERMS_NODEP[lang] || TERMS_NODEP.he); return L; };
+  const termsLines = (b, lang) => { const L = (TERMS[lang] || TERMS.he).slice(); if (!(+b.depositPct > 0 || +b.depositFixed > 0)) L.splice(1, 1, TERMS_NODEP[lang] || TERMS_NODEP.he); return L; };
   // Check-in starts at 14:00 (owner's terms). 15:00 was the old sample default stored on bookings, so it counts as "not set".
   const checkinOf = b => b.checkinTime && b.checkinTime !== '15:00' ? b.checkinTime : '14:00';
-  const terms = (b, lang) => termsLines(b, lang).map((x, i) => `${i + 1}. ${x.replace('{pct}', +b.depositPct || 0).replace('{in}', checkinOf(b)).replace('{out}', b.checkoutTime || '11:00')}`).join('\n');
+  const terms = (b, lang) => termsLines(b, lang).map((x, i) => `${i + 1}. ${x.replace('{pct}%', +b.depositFixed > 0 ? money(+b.depositFixed) : (+b.depositPct || 0) + '%').replace('{in}', checkinOf(b)).replace('{out}', b.checkoutTime || '11:00')}`).join('\n');
   /* ---------- the business, as printed on documents and the guest's payment page ---------- */
   const BUSINESS = { name: 'צימרים שביט', nameEn: 'Shavit Zimmers', osek: '001674027', address: 'מושב ארבל, מורד הצבר 1', addressEn: 'Moshav Arbel, Morad HaTsabar 1', phone: '058-6969272' };
   const business = settings => Object.assign({}, BUSINESS, (settings && settings.business) || {});
