@@ -47,17 +47,37 @@ const Pay = (() => {
     if (box) { box.innerHTML = `<p class="msg err">${t}</p>`; box.scrollIntoView({ block: 'nearest' }); } else toast(t.replace(/<[^>]+>/g, ''), 'err');
     return false;
   }
+  // A saved card is charged only after a second press that names the amount and the card
+  // (above the balance, the over-balance warning is that second press).
+  let sureOk = null;
+  function sureCharge(b, amt, last4, box) {
+    if (amt > Math.max(0, Store.totals(b).balance)) return overCheck(b, amt, box);
+    const k = b.id + '|' + amt + '|' + last4;
+    if (sureOk === k) { sureOk = null; if (box) box.innerHTML = ''; return true; }
+    sureOk = k;
+    const t = `לחייב <b>${U.money(amt)}</b> בכרטיס •••• ${U.esc(last4)}? לאישור לחצו שוב על הכפתור.`;
+    if (box) { box.innerHTML = `<p class="msg warn">${t}</p>`; box.scrollIntoView({ block: 'nearest' }); } else toast(t.replace(/<[^>]+>/g, ''), 'err');
+    return false;
+  }
+  // A charge with no answer may have gone through: no new charge until it is checked.
+  const unknownCharge = b => (b.charges || []).find(c => c.unknown);
+  function blockUnknown(b, box) {
+    const u = unknownCharge(b); if (!u) return false;
+    const t = `יש חיוב של ${U.money(u.amount)} מ-${U.esc(u.at)} שלא ידוע אם עבר. קודם לוחצים ״בדיקה מול חברת הסליקה״ ביומן החיובים, כדי לא לחייב פעמיים.`;
+    if (box) box.innerHTML = `<p class="msg err">${t}</p>`; else toast(t, 'err');
+    return true;
+  }
   // Every dialog of this screen says plainly when it is practice.
   const dialog = (title, body, btns) => App.dialog(PR ? `${title} · תרגול` : title, (PR ? '<p class="practice-tag">מצב תרגול: שום דבר לא נשמר ולא נשלח</p>' : '') + body, btns);
   const confirmDlg = (title, text, label, fn) => dialog(title, `<p>${text}</p>`, [{ label, cls: 'danger', fn: async () => { await fn(); return true; } }]);
   // Quick amounts: the deposit (greyed when the booking has none or it is paid), half and all of the balance.
   function quick(b, target) {
     const t = Store.totals(b), bal = Math.max(0, t.balance), out = [];
-    const pct = +b.depositPct || 0, dep = Math.min(t.depositDue, bal);
-    out.push(pct <= 0 ? [0, 'מקדמה · לא הוגדרה מקדמה', true] : dep > 0 ? [dep, `מקדמה ${pct}% (${U.money(dep)})`] : [0, `מקדמה ${pct}% · כבר שולמה`, true]);
+    const pct = +b.depositPct || 0, dep = Math.min(t.depositDue, bal), name = +b.depositFixed > 0 ? `מקדמה ${U.money(+b.depositFixed)}` : `מקדמה ${pct}%`;
+    out.push(t.deposit <= 0 ? [0, 'מקדמה · לא הוגדרה מקדמה', true] : dep > 0 ? [dep, `${name} (${U.money(dep)})`] : [0, `${name} · כבר שולמה`, true]);
     if (bal > 1) out.push([Math.round(bal / 2), `חצי מהיתרה (${U.money(Math.round(bal / 2))})`]);
     if (bal > 0) out.push([bal, `כל היתרה (${U.money(bal)})`]);
-    return out.length ? `<div class="btns quick"><span class="muted">סכום מהיר:</span>${out.map(([v, l, off]) => off ? `<button type="button" class="sm" disabled title="${l}">${l}</button>` : `<button type="button" class="sm" data-amt="${v}" data-to="${target}">${l}</button>`).join('')}</div>` : '';
+    return out.length ? `<div class="btns quick"><span class="muted">סכום מהיר:</span><button type="button" class="sm ghost" data-x="depset" title="הגדרת מקדמה להזמנה">⚙ מקדמה</button>${out.map(([v, l, off]) => off ? `<button type="button" class="sm" disabled title="${l}">${l}</button>` : `<button type="button" class="sm" data-amt="${v}" data-to="${target}">${l}</button>`).join('')}</div>` : '';
   }
   // The request form's top line, matching the expiry chosen below it.
   const expText = k => `שולחים לאורח לינק. כל פתיחה יוצרת עמוד תשלום חדש${k === 'none' ? ', והלינק לא פג.' : `, והלינק עובד ${k === 'arrival' ? 'עד יום ההגעה' : `${EXPIRY[k]} מהשליחה`}. אחר כך הוא נסגר.`}`;
@@ -209,7 +229,7 @@ const Pay = (() => {
         ${openReq.length ? `<div><small>בקשות פתוחות</small><b>${openReq.length}</b></div>` : ''}
       </div>
 
-      <div class="btns addline"><button class="sm" data-x="addline">+ הוספת חיוב להזמנה (נזק, ארוחה, יציאה מאוחרת)</button>${(b.addons || []).some(a => a.addonId === 'custom') ? `<span class="muted">${b.addons.filter(a => a.addonId === 'custom').map(a => `${U.esc(a.name)} ${U.money(a.price * (a.qty || 1))}`).join(' · ')}</span>` : ''}</div>
+      <div class="btns addline"><button class="sm" data-x="addline">+ הוספת חיוב להזמנה (נזק, ארוחה, יציאה מאוחרת)</button>${b.kind === 'stay' && !['cancelled', 'checkedout'].includes(b.status) ? '<button class="sm" data-x="policy">ביטול מאוחר / אי הגעה: חיוב לפי התקנון</button>' : ''}${(b.addons || []).some(a => a.addonId === 'custom') ? `<span class="muted">${b.addons.filter(a => a.addonId === 'custom').map(a => `${U.esc(a.name)} ${U.money(a.price * (a.qty || 1))}`).join(' · ')}</span>` : ''}</div>
       <section class="card paypick">
         <p class="pq">אני רוצה לבצע:</p>
         <div class="pbig">${pk('charge', 'חיוב חד פעמי')}${pk('verify', 'אימות ושמירת אשראי')}</div>
@@ -583,7 +603,7 @@ const Pay = (() => {
     // A replacement invoice made lower than the payment: refunding up to the difference needs no credit note.
     const gap = inv0 && inv0.replaces ? Math.max(0, (inv0.pays || [inv0.pay]).reduce((t, k) => t + net(b, k), 0) - inv0.amount) : 0, inv = gap > 0 ? null : inv0;
     const card = /אשראי/.test(p.method) && p.last4, term = isTerminal(p);
-    const ways = term ? { card: real ? `לכרטיס •••• ${p.last4} (בוצע בממשק Z-Credit)` : `לכרטיס •••• ${p.last4}` } : Object.assign(card ? { card: real ? `לכרטיס •••• ${p.last4} (בוצע בממשק Z-Credit)` : `לכרטיס •••• ${p.last4}` } : {}, { 'מזומן': 'מזומן', 'העברה בנקאית': 'העברה בנקאית', 'ביט': 'ביט' });
+    const ways = term ? { card: real ? `לכרטיס •••• ${p.last4} (בוצע בממשק Z-Credit)` : `לכרטיס •••• ${p.last4}`, 'העברה בנקאית': 'העברה בנקאית (הכרטיס פג או נסגר)', 'ביט': 'ביט (הכרטיס פג או נסגר)' } : Object.assign(card ? { card: real ? `לכרטיס •••• ${p.last4} (בוצע בממשק Z-Credit)` : `לכרטיס •••• ${p.last4}` } : {}, { 'מזומן': 'מזומן', 'העברה בנקאית': 'העברה בנקאית', 'ביט': 'ביט' });
     const dl = dialog('ביטול או החזר של תשלום', `<p>התשלום: <b>${U.money(p.amount)}</b> ב${U.esc(p.method)} מ-${U.esc(p.at)}${inv ? ` · ${U.esc(DOCS[inv.doctype])} ${U.esc(inv.docnum)}` : ''}${left < p.amount ? ` · כבר הוחזרו ${U.money(p.amount - left)}` : ''}</p>
       <div class="fgrid">
         <label class="wide">מה קרה<select id="rf-kind"><option value="refund">${term ? 'ביטול עסקה / זיכוי לכרטיס' : 'מחזירים כסף לאורח (החזר / זיכוי)'}</option>${term ? '' : '<option value="void">התשלום נרשם בטעות (לא התקבל כסף)</option>'}</select></label>
@@ -591,6 +611,7 @@ const Pay = (() => {
         <label id="rf-wayl">איך מחזירים<select id="rf-way">${opt(ways, card ? 'card' : p.method)}</select></label>
         <label>מסמך<select id="rf-doc">${opt(inv ? { refund: DOCS.refund } : { none: demoMode() ? 'בלי מסמך עכשיו (הזיכוי ייכנס לחשבונית כשתופק)' : DOCS.none }, inv ? 'refund' : 'none')}</select></label>
         <label class="full">סיבה (נשמרת בהזמנה)<input id="rf-why" placeholder="למשל: ביטול לילה, נרשם פעמיים"></label>
+        <label id="rf-refl" hidden>אסמכתא של ההעברה / הביט<input id="rf-ref" dir="ltr"></label>
         <label class="chk full" id="rf-redl"><input type="checkbox" id="rf-red"> גם להוריד את סכום ההזמנה בסכום הזה (למשל ביטול לילה). בלי זה, היתרה לתשלום תגדל.</label>
       </div>
       ${inv ? '<p class="muted">על התשלום הזה הופק מסמך, ולכן לביטול או להחזר צריך חשבונית זיכוי. מסמך שהופק לא נמחק.</p>' : ''}
@@ -599,6 +620,7 @@ const Pay = (() => {
         const q = x => dl.querySelector(x).value, kind = q('#rf-kind'), amt = +q('#rf-amt'), out = dl.querySelector('#rf-out');
         if (!(amt > 0) || amt > left) { out.innerHTML = `<p class="msg err">הסכום צריך להיות בין 1 ל-${U.money(left)}.</p>`; return false; }
         const why = q('#rf-why').trim(), way = q('#rf-way');
+        if (term && kind === 'refund' && way !== 'card' && !q('#rf-ref').trim()) { out.innerHTML = '<p class="msg err">בהחזר בהעברה או בביט רושמים את האסמכתא, כדי שיהיה אפשר להתאים מול הבנק.</p>'; return false; }
         let method = kind === 'void' ? 'ביטול רישום' : way === 'card' ? 'זיכוי אשראי' : `החזר ב${way}`, ref = '';
         if (term && kind !== 'refund') return false;
         if (kind === 'refund' && way === 'card' && !real) {
@@ -607,14 +629,65 @@ const Pay = (() => {
         }
         const doc = inv ? 'refund' : 'none', red = kind === 'refund' && dl.querySelector('#rf-red').checked;
         if (red) addLine(b, `הפחתה${why ? ': ' + why : ''}`, -amt);
+        if (!ref && way !== 'card') ref = q('#rf-ref').trim();
         b.payments.push({ id: U.uid('p'), at: U.now(), amount: -amt, method, ref, of: p.id, note: why, last4: way === 'card' ? p.last4 : '' });
         const ni = await makeDoc(b.payments.length - 1, doc, { refDoc: inv ? inv.docnum : '', description: `זיכוי${why ? ': ' + why : ''}${inv ? ` (עבור ${DOCS[inv.doctype]} ${inv.docnum})` : ''}` });
         persist(kind === 'void' ? `בוטל רישום תשלום ${U.money(amt)}${why ? ` (${why})` : ''}` : `הוחזרו ${U.money(amt)} לאורח ${way === 'card' ? 'לכרטיס ' + p.last4 : 'ב' + way}${ni ? ` והופקה ${DOCS.refund} ${ni.docnum}` : ''}${red ? ` וסכום ההזמנה ירד ב-${U.money(amt)}` : ''} (מדומה)`);
         if (!PR) toast(kind === 'void' ? 'הרישום בוטל' : 'ההחזר נרשם', 'ok');
         return true;
       } }]);
-    const upd = () => { const v = dl.querySelector('#rf-kind').value === 'void'; dl.querySelector('#rf-wayl').style.display = v ? 'none' : ''; dl.querySelector('#rf-redl').style.display = v ? 'none' : ''; };
+    const upd = () => { const v = dl.querySelector('#rf-kind').value === 'void'; dl.querySelector('#rf-wayl').style.display = v ? 'none' : ''; dl.querySelector('#rf-redl').style.display = v ? 'none' : ''; dl.querySelector('#rf-refl').hidden = v || dl.querySelector('#rf-way').value === 'card' || !/העברה|ביט/.test(dl.querySelector('#rf-way').value); };
     dl.addEventListener('change', upd);
+  }
+  // The booking's deposit: a percent of the total or a fixed sum (0 = no deposit, the usual case).
+  function depositDialog() {
+    const b = B, fixed = +b.depositFixed > 0;
+    const dl = dialog('מקדמה להזמנה', `<p class="muted">בדרך כלל אין מקדמה. כשרוצים מקדמה בהזמנה הזאת, בוחרים אחוז מהסכום או סכום קבוע.</p>
+      <div class="fgrid"><label>סוג<select id="dp-k">${opt({ pct: 'אחוז מסכום ההזמנה', sum: 'סכום קבוע' }, fixed ? 'sum' : 'pct')}</select></label>
+      <label>ערך<input type="number" id="dp-v" value="${fixed ? +b.depositFixed : +b.depositPct || 0}" min="0"></label></div>`, [{ label: 'שמירה', cls: 'pri', fn: () => {
+        const k = dl.querySelector('#dp-k').value, v = Math.max(0, +dl.querySelector('#dp-v').value || 0);
+        if (k === 'sum') { b.depositFixed = v; b.depositPct = 0; } else { b.depositPct = Math.min(100, v); b.depositFixed = 0; }
+        persist(v ? `נקבעה מקדמה: ${k === 'sum' ? U.money(v) : v + '%'} (${U.money(Store.totals(b).deposit)})` : 'בוטלה המקדמה בהזמנה'); return true;
+      } }]);
+  }
+  /* Late cancellation or no-show, by the terms: free until 5 days before arrival; in August and on
+     holidays until two weeks before; 3 units or more until a month before. Later, or no-show: 100%.
+     Holidays are not known to the system, so the manager ticks them (August is ticked by itself). */
+  function policyDialog() {
+    const b = B, cs = Store.cards(b), t0 = Store.totals(b);
+    const units = b.whole ? 7 : b.groupId ? (Store.state.bookings || []).filter(x => x.groupId === b.groupId && x.status !== 'cancelled').length || 1 : 1;
+    const before = U.diff(U.today(), b.from), noShow = before <= 0;
+    const agreed = (b.requests || []).filter(r => r.termsAt).map(r => r.termsAt).pop();
+    const dl = dialog('ביטול מאוחר / אי הגעה', `<div class="fgrid">
+        <label>מה קרה<select id="po-k">${opt({ cancel: 'האורח מבטל עכשיו', noshow: 'אי הגעה' }, noShow ? 'noshow' : 'cancel')}</select></label>
+        <label>כרטיס לחיוב<select id="po-c">${cs.map(c => `<option value="${c.id}">•••• ${U.esc(c.last4)} ${U.esc(c.holder || '')}</option>`).join('') || '<option value="">אין כרטיס שמור</option>'}</select></label>
+        <label class="chk full"><input type="checkbox" id="po-h" ${b.from.slice(5, 7) === '08' ? 'checked' : ''}> ההגעה באוגוסט או בחג (ביטול חינם רק עד שבועיים לפני)</label>
+        <label class="chk full"><input type="checkbox" id="po-g" ${units >= 3 ? 'checked' : ''}> הזמנה של 3 יחידות ומעלה (ביטול חינם רק עד חודש לפני)${units > 1 ? ` · בהזמנה הזאת ${units} יחידות` : ''}</label>
+      </div><div id="po-calc"></div>
+      <p class="${agreed ? 'muted' : 'msg err'}">${agreed ? `האורח אישר את התקנון ב-${U.esc(agreed)} (בעמוד התשלום). האישור נשמר עם החיוב.` : 'לא נמצא בהזמנה אישור של האורח לתקנון (מעמוד התשלום). בלי אישור כזה, קשה להתגונן בהכחשת עסקה.'}</p>
+      <div id="po-out"></div>`, [{ label: 'חיוב וביטול ההזמנה', cls: 'danger', fn: async () => {
+        const out = dl.querySelector('#po-out'), r = calc(); if (!r) return false;
+        if (blockUnknown(b, out)) return false;
+        const why = r.kind === 'noshow' ? 'אי הגעה' : `ביטול ${before} ימים לפני ההגעה`;
+        if (r.charge > 0) {
+          const c = card(dl.querySelector('#po-c').value); if (!c) { out.innerHTML = '<p class="msg err">אין כרטיס שמור. שולחים לאורח בקשת תשלום על הסכום.</p>'; return false; }
+          const rr = await M().zcredit.chargeToken(c, r.charge, { holder: c.holder });
+          chargeLog('charge', r.charge, c, rr.ReferenceNumber, { note: `${why} לפי התקנון` });
+          recordPay({ amount: r.charge, method: 'אשראי', ref: 'ZC-' + rr.ReferenceNumber, last4: c.last4, note: `${why}: חיוב לפי התקנון${agreed ? ` (התקנון אושר ב-${agreed})` : ''}` });
+        }
+        b.status = 'cancelled'; b.cancelReason = why;
+        persist(`${why}: ${r.charge > 0 ? `חויבו ${U.money(r.charge)} לפי התקנון` : 'ביטול ללא חיוב לפי התקנון'}, וההזמנה בוטלה${agreed ? ` · התקנון אושר ב-${agreed}` : ''} (מדומה)`);
+        toast(r.charge > 0 ? `חויבו ${U.money(r.charge)} וההזמנה בוטלה` : 'ההזמנה בוטלה ללא חיוב', 'ok');
+        return true;
+      } }]);
+    const calc = () => {
+      const kind = dl.querySelector('#po-k').value, win = dl.querySelector('#po-g').checked ? 30 : dl.querySelector('#po-h').checked ? 14 : 5;
+      const free = kind === 'cancel' && before >= win, due = free ? 0 : t0.total, charge = Math.max(0, r2(due - Math.max(0, t0.paid)));
+      dl.querySelector('#po-calc').innerHTML = `<p class="${free ? 'msg ok' : 'msg warn'}">${kind === 'noshow' ? 'אי הגעה' : `ביטול ${before} ימים לפני ההגעה`} · ביטול חינם עד ${win === 30 ? 'חודש' : win === 14 ? 'שבועיים' : '5 ימים'} לפני.<br>
+        ${free ? '<b>ביטול ללא חיוב.</b>' : `לפי התקנון: <b>100% = ${U.money(due)}</b>. שולם ${U.money(t0.paid)}, אז לחיוב עכשיו: <b>${U.money(charge)}</b>.`}${free && t0.paid > 0 ? ` שולמו ${U.money(t0.paid)}: מחזירים אותם מ״ביטול / החזר״ בשורות התשלום.` : ''}</p>`;
+      return { kind, charge };
+    };
+    dl.addEventListener('change', calc); calc();
   }
   // A charge line on the booking (damage, dinner, late check-out) or a reduction (minus). Kept as an
   // add-on line of the booking, so the total, the booking page and the reports all follow.
@@ -745,6 +818,8 @@ const Pay = (() => {
     if (x === 'refund') { refundDialog(+btn.dataset.i); return; }
     if (x === 'swap') { swapDialog(+btn.dataset.i); return; }
     if (x === 'addline') { lineDialog(); return; }
+    if (x === 'policy') { policyDialog(); return; }
+    if (x === 'depset') { depositDialog(); return; }
     if (x === 'chkunk') { // a charge with no answer: ask the clearing company (practice/demo: not found)
       const c = B.charges.find(v => v.id === btn.dataset.id); if (!c) return;
       if (Mock.off && !PR) return toast('בדיקה מול Z-Credit תעבוד כשהחיבור יופעל. בינתיים בודקים ברשימת העסקאות של Z-Credit.', 'err');
@@ -768,7 +843,10 @@ const Pay = (() => {
       const pend = pendingIdx(B).length;
       dialog('צ׳ק אאוט', `${bigLeft(B)}<p class="${/שימו לב/.test(msg) ? 'msg err' : 'msg ok'}">${U.esc(msg || 'אין תשלומים שמחכים לחשבונית.')}</p>`,
         [].concat(pi !== undefined ? [{ label: `החזר עכשיו (${U.money(Math.min(over, refundable(B, B.payments[pi])))})`, cls: 'pri', fn: () => { setTimeout(() => refundDialog(pi, over), 0); return true; } }] : [],
-          pend ? [{ label: 'הפקת חשבונית לממתינים', cls: pi === undefined ? 'pri' : '', fn: () => { setTimeout(docAllDialog, 0); return true; } }] : []));
+          pend ? [{ label: 'הפקת חשבונית לממתינים', cls: pi === undefined ? 'pri' : '', fn: () => { setTimeout(docAllDialog, 0); return true; } }] : [],
+          openHolds(B).length ? [{ label: `שחרור ${openHolds(B).length > 1 ? 'כל המסגרות' : 'המסגרת'} (${U.money(openHolds(B).reduce((x, h) => x + h.amount, 0))})`, fn: () => {
+            for (const h of openHolds(B)) { h.closed = 'שוחררה בצ׳ק אאוט ' + U.now(); chargeLog('release', h.amount, { last4: h.last4 }, h.ref); }
+            persist('המסגרות שוחררו בצ׳ק אאוט (מדומה)'); toast('המסגרות שוחררו', 'ok'); return true; } }] : []));
       return;
     }
     if (x === 'pdoc') { const inv = B.invoices.find(v => v.id === btn.dataset.id); if (inv) docView(inv); return; }
@@ -777,7 +855,8 @@ const Pay = (() => {
       const amt = +val('#c-amt'), n = +val('#c-n'), type = +val('#c-type'), cid = val('#c-card');
       if (!(amt > 0)) return toast('סכום לא תקין', 'err');
       if (n > 1 && type === 1) return toast('לתשלומים בוחרים ״תשלומים שווים״ או ״קרדיט״', 'err');
-      if (!overCheck(b, amt, root.querySelector('#c-out'))) return;
+      if (blockUnknown(b, root.querySelector('#c-out'))) return;
+      if (cid !== 'new' ? !sureCharge(b, amt, (card(cid) || {}).last4 || '', root.querySelector('#c-out')) : !overCheck(b, amt, root.querySelector('#c-out'))) return;
       if (cid === 'new' && Store.remote && Mock.off && !PR) return securePage(amt, n, type, btn);
       if (cid === 'new' && demoMode()) {
         const keepCard = !!val('#c-save');
@@ -812,7 +891,8 @@ const Pay = (() => {
       const c = card(sc.cardId); if (!c) return toast('הכרטיס השמור נמחק', 'err');
       const bal = Math.max(0, Store.totals(b).balance);
       if (bal <= 0) { sc.status = 'cancelled'; persist(`החיוב המתוזמן ${U.money(sc.amount)} בוטל: ההזמנה כבר שולמה`); return toast('ההזמנה כבר שולמה, אז החיוב המתוזמן בוטל ולא חויב כלום', 'err'); }
-      if (!overCheck(b, sc.amount, null)) return;
+      if (blockUnknown(b, null)) return;
+      if (!sureCharge(b, sc.amount, c.last4, null)) return;
       const r = await M().zcredit.chargeToken(c, sc.amount, { holder: c.holder });
       chargeLog('charge', sc.amount, c, r.ReferenceNumber);
       recordPay({ amount: sc.amount, method: 'אשראי', ref: 'ZC-' + r.ReferenceNumber, last4: c.last4 });
@@ -928,7 +1008,8 @@ const Pay = (() => {
       const amt = +dl.querySelector('#d-amt').value;
       if (!(amt > 0)) { toast('סכום לא תקין', 'err'); return false; }
       if (a === 'charge') {
-        if (!overCheck(b, amt, dl.querySelector('#d-out'))) return false;
+        if (blockUnknown(b, dl.querySelector('#d-out'))) return false;
+        if (!sureCharge(b, amt, c.last4, dl.querySelector('#d-out'))) return false;
         const n = +dl.querySelector('#d-n').value;
         const r = await M().zcredit.chargeToken(c, amt, { payments: n, holder: c.holder });
         chargeLog('charge', amt, c, r.ReferenceNumber, { payments: n });
@@ -961,7 +1042,7 @@ const Pay = (() => {
       <p class="muted">מה שלא יחויב ישוחרר מהמסגרת.</p><div id="h-out"></div>`, [{ label: 'חיוב', cls: 'pri', fn: async () => {
         const amt = +dl.querySelector('#h-amt').value, out = dl.querySelector('#h-out');
         if (!(amt > 0) || amt > h.amount) { out.innerHTML = `<p class="msg err">הסכום צריך להיות בין 1 ל-${U.money(h.amount)}.</p>`; return false; }
-        if (!overCheck(b, amt, out)) return false;
+        if (blockUnknown(b, out) || !overCheck(b, amt, out)) return false;
         const r = await M().zcredit.chargeToken(c, amt, { refOrig: h.ref, holder: c.holder });
         h.closed = `חויבו ${U.money(amt)}${amt < h.amount ? `, שוחררו ${U.money(h.amount - amt)}` : ''} · ${U.now()}`;
         chargeLog('capture', amt, c, r.ReferenceNumber);
